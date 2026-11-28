@@ -57,7 +57,16 @@ const LAYOUT_LABELS = {
  * 실제 Notion 데이터베이스의 6종 레이아웃(표·보드·리스트·타임라인·캘린더·갤러리)과
  * 한글 '보기 설정(View settings)' 패널(속성 표시, 그룹, 조건부 색상, AI 자동 채우기, 잠금)을 제공한다.
  */
-export function TasksDatabaseView({ tasks, onOpenModal, onCycleStatus, onAiAutofill, onNotify }) {
+export function TasksDatabaseView({
+  tasks,
+  customColumns = [],
+  onAddColumn,
+  onUpdateTaskCustomField,
+  onOpenModal,
+  onCycleStatus,
+  onAiAutofill,
+  onNotify
+}) {
   const [viewMode, setViewMode] = useState("table"); // table | board | list | timeline | calendar | gallery
   const [viewName, setViewName] = useState("프로젝트별 작업");
   const [groupBy, setGroupBy] = useState("project"); // project | status | priority | none
@@ -153,6 +162,27 @@ export function TasksDatabaseView({ tasks, onOpenModal, onCycleStatus, onAiAutof
             {visibleProps.dueDate && <th className="col-due">마감일</th>}
             {visibleProps.priority && <th className="col-prio">우선순위</th>}
             {visibleProps.summary && <th className="col-summary">요약</th>}
+            {customColumns.map((col) => (
+              <th key={col.id} style={{ width: "140px" }}>{col.name}</th>
+            ))}
+            <th style={{ width: "110px" }}>
+              <button
+                type="button"
+                className="add-row-btn"
+                style={{ minHeight: "34px", fontSize: "12.5px", padding: "0 6px" }}
+                onClick={() => {
+                  if (isLocked) {
+                    onNotify?.("잠금 상태에서는 속성을 추가할 수 없습니다.");
+                    return;
+                  }
+                  const name = window.prompt("추가할 속성(열) 이름을 입력하세요:");
+                  if (name && name.trim()) onAddColumn?.(name.trim());
+                }}
+              >
+                <IconPlus width={13} height={13} />
+                <span>속성 추가</span>
+              </button>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -209,6 +239,20 @@ export function TasksDatabaseView({ tasks, onOpenModal, onCycleStatus, onAiAutof
                   {visibleProps.summary && (
                     <td className="summary-cell" title={task.summary || ""}>{task.summary || ""}</td>
                   )}
+                  {customColumns.map((col) => (
+                    <td key={col.id}>
+                      <input
+                        type="text"
+                        className="control-input"
+                        disabled={isLocked}
+                        style={{ border: "none", background: "transparent", width: "100%", padding: "0", fontSize: "14.5px" }}
+                        placeholder="-"
+                        value={(task.customFields && task.customFields[col.id]) || ""}
+                        onChange={(e) => onUpdateTaskCustomField?.(task.id, col.id, e.target.value)}
+                      />
+                    </td>
+                  ))}
+                  <td />
                 </tr>
               );
             })

@@ -90,6 +90,9 @@ export default function PageEditorView({
   const [showCommentBox, setShowCommentBox] = useState(false);
   const [commentInput, setCommentInput] = useState("");
   const [showSlashMenu, setShowSlashMenu] = useState(false);
+  const [showDescInput, setShowDescInput] = useState(false);
+  const [newPropName, setNewPropName] = useState("");
+  const [showAddProp, setShowAddProp] = useState(false);
 
   // 페이지 ID가 바뀔 때만 에디터 DOM 내용을 동기화해 타이핑 중 커서 튐을 방지한다.
   useEffect(() => {
@@ -212,21 +215,46 @@ export default function PageEditorView({
   };
 
   const insertInlineDb = (layout) => {
-    const defaultRows = [
-      { id: `r1_${Date.now()}`, name: "항목 1", status: "시작 전", note: "내용을 입력하세요" },
-      { id: `r2_${Date.now()}`, name: "항목 2", status: "진행 중", note: "진행 중인 항목" }
-    ];
+    const defaultCols = page.inlineDb?.columns?.length
+      ? page.inlineDb.columns
+      : [{ id: "col_note", name: "메모" }];
+    const defaultRows = page.inlineDb?.rows?.length
+      ? page.inlineDb.rows
+      : [
+          { id: `r1_${Date.now()}`, name: "", status: "시작 전", values: { col_note: "" } },
+          { id: `r2_${Date.now()}`, name: "", status: "시작 전", values: { col_note: "" } }
+        ];
     onUpdatePage(page.id, {
+      title: (page.title || "").trim() || "새 데이터베이스",
       inlineDb: {
-        title: "인라인 데이터베이스",
+        title: page.inlineDb?.title || "새 데이터베이스",
+        description: page.inlineDb?.description || "",
         layout,
-        rows: page.inlineDb?.rows?.length ? page.inlineDb.rows : defaultRows
+        columns: defaultCols,
+        rows: defaultRows
       },
       updatedAt: "방금 자동 저장됨"
     });
     setShowDbMenu(false);
     const labelMap = { table: "표", board: "보드", list: "리스트", timeline: "타임라인", calendar: "캘린더", gallery: "갤러리" };
-    onNotify(`페이지에 '${labelMap[layout] || layout}' 데이터베이스를 추가했습니다.`);
+    onNotify(`'${labelMap[layout] || layout}' 데이터베이스로 전환했습니다.`);
+  };
+
+  const handleAddInlineProperty = (e) => {
+    e.preventDefault();
+    const colName = newPropName.trim();
+    if (!colName || !page.inlineDb) return;
+    const newCol = { id: `col_${Date.now()}`, name: colName };
+    onUpdatePage(page.id, {
+      inlineDb: {
+        ...page.inlineDb,
+        columns: [...(page.inlineDb.columns || []), newCol]
+      },
+      updatedAt: "방금 자동 저장됨"
+    });
+    setNewPropName("");
+    setShowAddProp(false);
+    onNotify(`'${colName}' 속성을 추가했습니다.`);
   };
 
   const handleImportFile = async (e) => {
@@ -297,6 +325,11 @@ export default function PageEditorView({
           <IconChat width={15} height={15} />
           <span>댓글 {page.comments?.length ? `(${page.comments.length})` : "추가"}</span>
         </button>
+        {page.inlineDb && (
+          <button type="button" className="editor-chip-btn" onClick={() => setShowDescInput((v) => !v)}>
+            <span>설명 추가</span>
+          </button>
+        )}
         {page.space === "Private" && (
           <button
             type="button"
@@ -455,23 +488,38 @@ export default function PageEditorView({
         )}
       </div>
 
-      {/* 페이지 내부 인라인 데이터베이스 */}
+      {/* 페이지 내부 새 데이터베이스 (REA 분석 기반: 카드 테두리 없는 순수 Notion 스타일 + 속성 추가) */}
       {page.inlineDb && (
-        <div className="card-box" style={{ marginBottom: "22px" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
-            <strong>{page.inlineDb.title || "인라인 데이터베이스"}</strong>
+        <div style={{ marginBottom: "24px" }}>
+          {(showDescInput || page.inlineDb.description) && (
+            <input
+              type="text"
+              className="control-input"
+              style={{ border: "none", padding: "0 0 10px", width: "100%", color: "var(--text-secondary)", fontSize: "14.5px", background: "transparent" }}
+              placeholder="데이터베이스 설명을 입력하세요..."
+              value={page.inlineDb.description || ""}
+              onChange={(e) =>
+                onUpdatePage(page.id, {
+                  inlineDb: { ...page.inlineDb, description: e.target.value },
+                  updatedAt: "방금 자동 저장됨"
+                })
+              }
+            />
+          )}
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
             <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
               {[
-                { id: "table", label: "표" },
-                { id: "board", label: "보드" },
-                { id: "list", label: "리스트" },
-                { id: "gallery", label: "갤러리" }
+                { id: "table", label: "표", icon: <IconTable width={14} height={14} /> },
+                { id: "board", label: "보드", icon: <IconBoard width={14} height={14} /> },
+                { id: "list", label: "리스트", icon: <IconList width={14} height={14} /> },
+                { id: "gallery", label: "갤러리", icon: <IconGallery width={14} height={14} /> }
               ].map((l) => (
                 <button
                   key={l.id}
                   type="button"
                   className={`view-tab ${page.inlineDb.layout === l.id ? "active" : ""}`}
-                  style={{ minHeight: "36px", padding: "0 10px", fontSize: "13px" }}
+                  style={{ minHeight: "38px", padding: "0 12px", fontSize: "14px" }}
                   onClick={() =>
                     onUpdatePage(page.id, {
                       inlineDb: { ...page.inlineDb, layout: l.id },
@@ -479,20 +527,36 @@ export default function PageEditorView({
                     })
                   }
                 >
-                  {l.label}
+                  {l.icon}
+                  <span>{l.label}</span>
                 </button>
               ))}
-              <button
-                type="button"
-                className="icon-btn"
-                style={{ minWidth: "36px", minHeight: "36px", color: "#d92d20" }}
-                title="인라인 데이터베이스 제거"
-                onClick={() => onUpdatePage(page.id, { inlineDb: null, updatedAt: "방금 자동 저장됨" })}
-              >
-                <IconTrash width={14} height={14} />
-              </button>
             </div>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ minWidth: "38px", minHeight: "38px", color: "#d92d20" }}
+              title="데이터베이스 제거"
+              onClick={() => onUpdatePage(page.id, { inlineDb: null, updatedAt: "방금 자동 저장됨" })}
+            >
+              <IconTrash width={15} height={15} />
+            </button>
           </div>
+
+          {showAddProp && (
+            <form onSubmit={handleAddInlineProperty} style={{ display: "flex", gap: "8px", marginBottom: "10px", flexWrap: "wrap" }}>
+              <input
+                type="text"
+                className="control-input"
+                autoFocus
+                placeholder="새 속성 이름 (예: 담당자, 링크, 태그)"
+                value={newPropName}
+                onChange={(e) => setNewPropName(e.target.value)}
+              />
+              <button type="submit" className="btn-primary">추가</button>
+              <button type="button" className="btn-ghost" onClick={() => setShowAddProp(false)}>취소</button>
+            </form>
+          )}
 
           {page.inlineDb.layout === "board" ? (
             <div className="board-grid">
@@ -501,8 +565,7 @@ export default function PageEditorView({
                   <strong style={{ fontSize: "13.5px" }}>{st}</strong>
                   {(page.inlineDb.rows || []).filter((r) => r.status === st).map((r) => (
                     <div key={r.id} className="board-card">
-                      <div className="board-card-title">{r.name}</div>
-                      <div className="board-card-meta">{r.note}</div>
+                      <div className="board-card-title">{r.name || "제목 없음"}</div>
                     </div>
                   ))}
                 </div>
@@ -514,20 +577,32 @@ export default function PageEditorView({
                 <div key={r.id} className="gallery-card">
                   <div className="gallery-cover"><span>{r.status}</span></div>
                   <div className="gallery-body">
-                    <strong>{r.name}</strong>
-                    <span style={{ fontSize: "13px", color: "var(--text-muted)" }}>{r.note}</span>
+                    <strong>{r.name || "제목 없음"}</strong>
                   </div>
                 </div>
               ))}
             </div>
           ) : (
             <div className="table-scroll-wrap">
-              <table className="notion-table" style={{ minWidth: "460px" }}>
+              <table className="notion-table" style={{ minWidth: "520px" }}>
                 <thead>
                   <tr>
-                    <th>이름</th>
-                    <th>상태</th>
-                    <th>메모</th>
+                    <th style={{ width: "36%" }}>Aa 이름</th>
+                    <th style={{ width: "18%" }}>상태</th>
+                    {(page.inlineDb.columns || []).map((col) => (
+                      <th key={col.id}>{col.name}</th>
+                    ))}
+                    <th style={{ width: "130px" }}>
+                      <button
+                        type="button"
+                        className="add-row-btn"
+                        style={{ minHeight: "34px", fontSize: "13px", padding: "0 6px" }}
+                        onClick={() => setShowAddProp((v) => !v)}
+                      >
+                        <IconPlus width={14} height={14} />
+                        <span>속성 추가</span>
+                      </button>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -538,6 +613,7 @@ export default function PageEditorView({
                           type="text"
                           className="control-input"
                           style={{ border: "none", background: "transparent", width: "100%", padding: "0" }}
+                          placeholder="이름 입력..."
                           value={row.name}
                           onChange={(e) => {
                             const nextRows = page.inlineDb.rows.map((r) =>
@@ -570,23 +646,28 @@ export default function PageEditorView({
                           <span>{row.status}</span>
                         </button>
                       </td>
-                      <td>
-                        <input
-                          type="text"
-                          className="control-input"
-                          style={{ border: "none", background: "transparent", width: "100%", padding: "0" }}
-                          value={row.note}
-                          onChange={(e) => {
-                            const nextRows = page.inlineDb.rows.map((r) =>
-                              r.id === row.id ? { ...r, note: e.target.value } : r
-                            );
-                            onUpdatePage(page.id, {
-                              inlineDb: { ...page.inlineDb, rows: nextRows },
-                              updatedAt: "방금 자동 저장됨"
-                            });
-                          }}
-                        />
-                      </td>
+                      {(page.inlineDb.columns || []).map((col) => (
+                        <td key={col.id}>
+                          <input
+                            type="text"
+                            className="control-input"
+                            style={{ border: "none", background: "transparent", width: "100%", padding: "0" }}
+                            value={(row.values && row.values[col.id]) ?? (col.id === "col_note" ? row.note || "" : "")}
+                            onChange={(e) => {
+                              const nextRows = page.inlineDb.rows.map((r) =>
+                                r.id === row.id
+                                  ? { ...r, values: { ...(r.values || {}), [col.id]: e.target.value } }
+                                  : r
+                              );
+                              onUpdatePage(page.id, {
+                                inlineDb: { ...page.inlineDb, rows: nextRows },
+                                updatedAt: "방금 자동 저장됨"
+                              });
+                            }}
+                          />
+                        </td>
+                      ))}
+                      <td />
                     </tr>
                   ))}
                 </tbody>
@@ -594,14 +675,14 @@ export default function PageEditorView({
             </div>
           )}
 
-          <div>
+          <div style={{ paddingTop: "4px" }}>
             <button
               type="button"
               className="add-row-btn"
               onClick={() => {
                 const nextRows = [
                   ...(page.inlineDb.rows || []),
-                  { id: `r_${Date.now()}`, name: "새 항목", status: "시작 전", note: "" }
+                  { id: `r_${Date.now()}`, name: "", status: "시작 전", values: {} }
                 ];
                 onUpdatePage(page.id, {
                   inlineDb: { ...page.inlineDb, rows: nextRows },
@@ -610,7 +691,7 @@ export default function PageEditorView({
               }}
             >
               <IconPlus width={14} height={14} />
-              <span>새 항목 추가</span>
+              <span>새 페이지</span>
             </button>
           </div>
         </div>

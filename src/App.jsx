@@ -22,6 +22,7 @@ import { isFirebaseConfigured } from "./config/firebaseConfig";
 const TASKS_KEY = "rea_notion_tasks_v2";
 const PAGES_KEY = "rea_notion_pages_v2";
 const CHAT_KEY = "rea_notion_chat_v2";
+const COLS_KEY = "rea_notion_cols_v2";
 
 function safeReadStorage(key, fallback) {
   try {
@@ -38,6 +39,7 @@ function safeReadStorage(key, fallback) {
 export default function App() {
   const [tasks, setTasks] = useState(() => safeReadStorage(TASKS_KEY, DEFAULT_TASKS));
   const [pages, setPages] = useState(() => safeReadStorage(PAGES_KEY, DEFAULT_PAGES));
+  const [customColumns, setCustomColumns] = useState(() => safeReadStorage(COLS_KEY, []));
   const [notifications, setNotifications] = useState(DEFAULT_NOTIFICATIONS);
   const [chatMessages, setChatMessages] = useState(() =>
     safeReadStorage(CHAT_KEY, [
@@ -105,6 +107,27 @@ export default function App() {
       showToast("브라우저 저장 공간에 메모를 저장하지 못했습니다.");
     }
   }, [chatMessages]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLS_KEY, JSON.stringify(customColumns));
+    } catch (err) {
+      console.error("속성 저장 실패:", err);
+    }
+  }, [customColumns]);
+
+  const handleAddColumn = (name) => {
+    setCustomColumns((prev) => [...prev, { id: `col_${Date.now()}`, name }]);
+    showToast(`'${name}' 속성을 추가했습니다.`);
+  };
+
+  const handleUpdateTaskCustomField = (taskId, colId, value) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId ? { ...t, customFields: { ...(t.customFields || {}), [colId]: value } } : t
+      )
+    );
+  };
 
   // Firebase Firestore 실시간 구독: 다른 사용자의 저장된 변경 사항을 받아오고,
   // 내가 타이핑할 때는 자동 전송하지 않고 '클라우드 저장' 버튼을 누를 때만 전송한다.
@@ -570,6 +593,9 @@ export default function App() {
           {activeRoute.type === "tasks" && (
             <TasksDatabaseView
               tasks={tasks}
+              customColumns={customColumns}
+              onAddColumn={handleAddColumn}
+              onUpdateTaskCustomField={handleUpdateTaskCustomField}
               onOpenModal={(cfg) => setModalState(cfg)}
               onCycleStatus={handleCycleStatus}
               onAiAutofill={handleAiAutofill}
