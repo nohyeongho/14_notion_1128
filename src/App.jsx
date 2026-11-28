@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   DEFAULT_EVENTS,
   DEFAULT_NOTIFICATIONS,
@@ -12,6 +12,12 @@ import PageEditorView from "./components/PageEditorView";
 import { ChatView, HomeView, LibraryView, MeetingsView } from "./components/WorkspaceViews";
 import { CommandSearchModal, FloatingAiWidget, InboxModal } from "./components/Overlays";
 import { IconContrast, IconLock, IconMenu, IconShare, IconStar } from "./components/Icons";
+import {
+  getWorkspaceRoomId,
+  pushWorkspaceToCloud,
+  subscribeWorkspace
+} from "./services/firebaseSync";
+import { isFirebaseConfigured } from "./config/firebaseConfig";
 
 const TASKS_KEY = "rea_notion_tasks_v2";
 const PAGES_KEY = "rea_notion_pages_v2";
@@ -54,6 +60,12 @@ export default function App() {
   const [isInboxOpen, setIsInboxOpen] = useState(false);
   const [isFloatingAiOpen, setIsFloatingAiOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
+  const [syncStatus, setSyncStatus] = useState(() =>
+    isFirebaseConfigured() ? "connecting" : "local"
+  );
+  const roomIdRef = useRef(getWorkspaceRoomId());
+  const isRemoteUpdateRef = useRef(false);
+  const cloudInitializedRef = useRef(false);
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -91,6 +103,47 @@ export default function App() {
       showToast("브라우저 저장 공간에 메모를 저장하지 못했습니다.");
     }
   }, [chatMessages]);
+
+  // Firebase Firestore 실시간 구독: 다른 사용자의 변경 사항을 즉시 반영한다.
+  useEffect(() => {
+    const unsubscribe = subscribeWorkspace(roomIdRef.current, {
+      onStatus: setSyncStatus,
+      onError: (msg) => showToast(msg),
+      onData: (remoteData) => {
+        cloudInitializedRef.current = true;
+        if (!remoteData) {
+          // 클라우드에 문서가 아직 없으면 현재 데이터를 최초 업로드한다.
+          pushWorkspaceToCloud(roomIdRef.current, { tasks, pages, chatMessages });
+          return;
+        }
+        isRemoteUpdateRef.current = true;
+        if (Array.isArray(remoteData.tasks)) setTasks(remoteData.tasks);
+        if (Array.isArray(remoteData.pages)) setPages(remoteData.pages);
+        if (Array.isArray(remoteData.chatMessages)) setChatMessages(remoteData.chatMessages);
+        setTimeout(() => {
+          isRemoteUpdateRef.current = false;
+        }, 50);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // 로컬 상태가 변경되면 500ms 디바운스 후 Firestore에 자동 업로드한다.
+  useEffect(() => {
+    if (!isFirebaseConfigured() || !cloudInitializedRef.current || isRemoteUpdateRef.current) {
+      return;
+    }
+    const timer = setTimeout(async () => {
+      const res = await pushWorkspaceToCloud(roomIdRef.current, { tasks, pages, chatMessages });
+      if (!res.ok && res.message) {
+        setSyncStatus("error");
+        showToast(res.message);
+      } else if (res.ok) {
+        setSyncStatus("synced");
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [tasks, pages, chatMessages]);
 
   // Ctrl+K / ESC 단축키
   useEffect(() => {
@@ -425,7 +478,15 @@ export default function App() {
 
           <div className="topbar-right">
             <span className="topbar-meta">
-              {currentPage ? currentPage.updatedAt : "로컬 자동 저장됨"}
+              {syncStatus === "synced"
+                ? "🟢 클라우드 실시간 동기화"
+                : syncStatus === "connecting"
+                ? "🟡 클라우드 연결 중..."
+                : syncStatus === "error"
+                ? "⚠️ 동기화 오류 (로컬 모드)"
+                : currentPage
+                ? currentPage.updatedAt
+                : "로컬 자동 저장됨"}
             </span>
             {currentPage && (
               <button
