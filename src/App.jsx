@@ -63,6 +63,8 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState(() =>
     isFirebaseConfigured() ? "connecting" : "local"
   );
+  const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
+  const [isSavingCloud, setIsSavingCloud] = useState(false);
   const roomIdRef = useRef(getWorkspaceRoomId());
   const isRemoteUpdateRef = useRef(false);
   const cloudInitializedRef = useRef(false);
@@ -104,7 +106,8 @@ export default function App() {
     }
   }, [chatMessages]);
 
-  // Firebase Firestore 실시간 구독: 다른 사용자의 변경 사항을 즉시 반영한다.
+  // Firebase Firestore 실시간 구독: 다른 사용자의 저장된 변경 사항을 받아오고,
+  // 내가 타이핑할 때는 자동 전송하지 않고 '클라우드 저장' 버튼을 누를 때만 전송한다.
   useEffect(() => {
     const unsubscribe = subscribeWorkspace(roomIdRef.current, {
       onStatus: setSyncStatus,
@@ -112,14 +115,13 @@ export default function App() {
       onData: (remoteData) => {
         cloudInitializedRef.current = true;
         if (!remoteData) {
-          // 클라우드에 문서가 아직 없으면 현재 데이터를 최초 업로드한다.
-          pushWorkspaceToCloud(roomIdRef.current, { tasks, pages, chatMessages });
           return;
         }
         isRemoteUpdateRef.current = true;
         if (Array.isArray(remoteData.tasks)) setTasks(remoteData.tasks);
         if (Array.isArray(remoteData.pages)) setPages(remoteData.pages);
         if (Array.isArray(remoteData.chatMessages)) setChatMessages(remoteData.chatMessages);
+        setHasUnsyncedChanges(false);
         setTimeout(() => {
           isRemoteUpdateRef.current = false;
         }, 50);
@@ -128,22 +130,31 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // 로컬 상태가 변경되면 500ms 디바운스 후 Firestore에 자동 업로드한다.
+  // 로컬에서 데이터를 수정하면 Firebase로 바로 쏘지 않고 '미저장 변경 있음' 표시만 켠다.
   useEffect(() => {
     if (!isFirebaseConfigured() || !cloudInitializedRef.current || isRemoteUpdateRef.current) {
       return;
     }
-    const timer = setTimeout(async () => {
-      const res = await pushWorkspaceToCloud(roomIdRef.current, { tasks, pages, chatMessages });
-      if (!res.ok && res.message) {
-        setSyncStatus("error");
-        showToast(res.message);
-      } else if (res.ok) {
-        setSyncStatus("synced");
-      }
-    }, 500);
-    return () => clearTimeout(timer);
+    setHasUnsyncedChanges(true);
   }, [tasks, pages, chatMessages]);
+
+  const handleManualCloudSave = async () => {
+    if (!isFirebaseConfigured()) {
+      showToast("Firebase 설정이 없어 로컬 브라우저에만 저장됩니다.");
+      return;
+    }
+    setIsSavingCloud(true);
+    const res = await pushWorkspaceToCloud(roomIdRef.current, { tasks, pages, chatMessages });
+    setIsSavingCloud(false);
+    if (res.ok) {
+      setSyncStatus("synced");
+      setHasUnsyncedChanges(false);
+      showToast("클라우드(Firebase)에 저장했습니다.");
+    } else {
+      setSyncStatus("error");
+      showToast(res.message || "클라우드 저장 중 오류가 발생했습니다.");
+    }
+  };
 
   // Ctrl+K / ESC 단축키
   useEffect(() => {
@@ -477,17 +488,26 @@ export default function App() {
           </div>
 
           <div className="topbar-right">
-            <span className="topbar-meta">
-              {syncStatus === "synced"
-                ? "🟢 클라우드 실시간 동기화"
-                : syncStatus === "connecting"
-                ? "🟡 클라우드 연결 중..."
-                : syncStatus === "error"
-                ? "⚠️ 동기화 오류 (로컬 모드)"
-                : currentPage
-                ? currentPage.updatedAt
-                : "로컬 자동 저장됨"}
-            </span>
+            {isFirebaseConfigured() ? (
+              <button
+                type="button"
+                className={hasUnsyncedChanges ? "btn-primary" : "btn-ghost"}
+                style={{ minHeight: "44px", padding: "0 12px", fontSize: "13.5px" }}
+                onClick={handleManualCloudSave}
+                disabled={isSavingCloud}
+                title="클릭하여 현재 변경 사항을 Firebase에 저장"
+              >
+                {isSavingCloud
+                  ? "저장 중..."
+                  : hasUnsyncedChanges
+                  ? "☁️ 클라우드 저장"
+                  : syncStatus === "error"
+                  ? "⚠️ 다시 저장"
+                  : "🟢 클라우드 저장됨"}
+              </button>
+            ) : (
+              <span className="topbar-meta">로컬 자동 저장됨</span>
+            )}
             {currentPage && (
               <button
                 type="button"
