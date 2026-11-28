@@ -1,0 +1,576 @@
+import React, { useEffect, useState } from "react";
+import {
+  DEFAULT_EVENTS,
+  DEFAULT_NOTIFICATIONS,
+  DEFAULT_PAGES,
+  DEFAULT_TASKS,
+  generateLocalAiReply
+} from "./data/initialData";
+import Sidebar from "./components/Sidebar";
+import { TaskDetailModal, TasksDatabaseView } from "./components/TasksDatabaseView";
+import PageEditorView from "./components/PageEditorView";
+import { ChatView, HomeView, LibraryView, MeetingsView } from "./components/WorkspaceViews";
+import { CommandSearchModal, FloatingAiWidget, InboxModal } from "./components/Overlays";
+import { IconContrast, IconLock, IconMenu, IconShare, IconStar } from "./components/Icons";
+
+const TASKS_KEY = "rea_notion_tasks_v2";
+const PAGES_KEY = "rea_notion_pages_v2";
+const CHAT_KEY = "rea_notion_chat_v2";
+
+function safeReadStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return structuredClone(fallback);
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : structuredClone(fallback);
+  } catch (err) {
+    console.warn(`${key} 읽기 실패, 기본 데이터를 사용합니다.`, err);
+    return structuredClone(fallback);
+  }
+}
+
+export default function App() {
+  const [tasks, setTasks] = useState(() => safeReadStorage(TASKS_KEY, DEFAULT_TASKS));
+  const [pages, setPages] = useState(() => safeReadStorage(PAGES_KEY, DEFAULT_PAGES));
+  const [notifications, setNotifications] = useState(DEFAULT_NOTIFICATIONS);
+  const [chatMessages, setChatMessages] = useState(() =>
+    safeReadStorage(CHAT_KEY, [
+      {
+        id: "memo-welcome",
+        role: "ai",
+        time: "안내",
+        text: "메모하고 싶은 내용을 자유롭게 적고 '메모 저장'을 누르세요. 필요할 때만 '✨ AI 질문'으로 요약을 받을 수 있습니다."
+      }
+    ])
+  );
+
+  // 기본 진입 화면: 로그인 페이지 없이 바로 'L HQ / 작업'으로 진입
+  const [activeRoute, setActiveRoute] = useState({ type: "tasks" });
+  const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
+  const [sidebarCollapsedDesktop, setSidebarCollapsedDesktop] = useState(false);
+  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains("dark"));
+  const [modalState, setModalState] = useState(null);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isInboxOpen, setIsInboxOpen] = useState(false);
+  const [isFloatingAiOpen, setIsFloatingAiOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState("");
+
+  const showToast = (msg) => {
+    setToastMsg(msg);
+  };
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const timer = setTimeout(() => setToastMsg(""), 2600);
+    return () => clearTimeout(timer);
+  }, [toastMsg]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+    } catch (err) {
+      console.error("작업 저장 실패:", err);
+      showToast("브라우저 저장 공간에 작업을 저장하지 못했습니다.");
+    }
+  }, [tasks]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PAGES_KEY, JSON.stringify(pages));
+    } catch (err) {
+      console.error("페이지 저장 실패:", err);
+      showToast("브라우저 저장 공간에 페이지를 저장하지 못했습니다.");
+    }
+  }, [pages]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAT_KEY, JSON.stringify(chatMessages));
+    } catch (err) {
+      console.error("메모 채팅 저장 실패:", err);
+      showToast("브라우저 저장 공간에 메모를 저장하지 못했습니다.");
+    }
+  }, [chatMessages]);
+
+  // Ctrl+K / ESC 단축키
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsSearchOpen((v) => !v);
+      } else if (e.key === "Escape") {
+        setIsSearchOpen(false);
+        setIsInboxOpen(false);
+        setModalState(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const handleNavigate = (route) => {
+    setActiveRoute(route);
+    setSidebarOpenMobile(false);
+  };
+
+  const handleCreateNewPage = () => {
+    // 아직 아무것도 적지 않은 빈 새 페이지가 이미 있으면 중복 생성하지 않고 바로 이어서 작성한다.
+    const existingEmpty = pages.find(
+      (p) =>
+        p.space === "Private" &&
+        !(p.title || "").trim() &&
+        !(p.plainText || "").trim() &&
+        (p.blocks || []).every((b) => !(b.text || "").trim())
+    );
+    if (existingEmpty) {
+      handleNavigate({ type: "page", id: existingEmpty.id });
+      return;
+    }
+
+    const newPage = {
+      id: `pg_${Date.now()}`,
+      space: "Private",
+      icon: "",
+      title: "",
+      cover: "",
+      favorite: false,
+      updatedAt: "방금 생성",
+      comments: [],
+      htmlContent: "",
+      plainText: "",
+      blocks: []
+    };
+    setPages((prev) => [newPage, ...prev]);
+    handleNavigate({ type: "page", id: newPage.id });
+  };
+
+  const handleCreateNewChat = () => {
+    setChatMessages([
+      {
+        id: `memo_${Date.now()}`,
+        role: "ai",
+        time: "새 메모",
+        text: "새 메모 공간이 열렸습니다. 떠올린 아이디어나 할 일을 바로 적어보세요."
+      }
+    ]);
+    handleNavigate({ type: "chat" });
+  };
+
+  const getNowTime = () => {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  };
+
+  const handleAddMemo = (text) => {
+    setChatMessages((prev) => [
+      ...prev,
+      { id: `u_${Date.now()}`, role: "user", time: getNowTime(), text }
+    ]);
+    showToast("메모를 기록했습니다.");
+  };
+
+  const handleAskAiInChat = (text) => {
+    const t = getNowTime();
+    const userMsg = { id: `u_${Date.now()}`, role: "user", time: t, text };
+    const aiMsg = {
+      id: `a_${Date.now() + 1}`,
+      role: "ai",
+      time: t,
+      text: generateLocalAiReply(text, tasks, pages)
+    };
+    setChatMessages((prev) => [...prev, userMsg, aiMsg]);
+  };
+
+  const handleSaveChatToPage = () => {
+    const userMemos = chatMessages.filter((m) => m.role === "user");
+    if (userMemos.length === 0) {
+      showToast("페이지로 저장할 메모 내용이 아직 없습니다.");
+      return;
+    }
+    const htmlContent = userMemos
+      .map((m) => `<p><strong>[${m.time || ""}]</strong> ${m.text.replace(/</g, "&lt;")}</p>`)
+      .join("");
+    const plainText = userMemos.map((m) => m.text).join("\n");
+    const newPage = {
+      id: `pg_${Date.now()}`,
+      space: "Private",
+      icon: "📝",
+      title: "빠른 메모 모음",
+      cover: "",
+      favorite: false,
+      updatedAt: "방금 생성",
+      comments: [],
+      htmlContent,
+      plainText,
+      blocks: []
+    };
+    setPages((prev) => [newPage, ...prev]);
+    handleNavigate({ type: "page", id: newPage.id });
+    showToast("메모 내용을 개인 페이지로 저장했습니다.");
+  };
+
+  const handleUpdatePage = (pageId, patch) => {
+    setPages((prev) => prev.map((p) => (p.id === pageId ? { ...p, ...patch } : p)));
+  };
+
+  const handleDeletePage = (pageId) => {
+    setPages((prev) => prev.filter((p) => p.id !== pageId));
+    handleNavigate({ type: "tasks" });
+    showToast("페이지를 삭제했습니다.");
+  };
+
+  const handleApplyTemplate = (tpl) => {
+    const newPage = {
+      id: `pg_${Date.now()}`,
+      space: "Private",
+      icon: tpl.icon,
+      title: tpl.title,
+      cover: "",
+      favorite: false,
+      updatedAt: "방금 생성",
+      comments: [],
+      blocks: tpl.blocks.map((b, i) => ({ ...b, id: `tpl_${Date.now()}_${i}` }))
+    };
+    setPages((prev) => [newPage, ...prev]);
+    handleNavigate({ type: "page", id: newPage.id });
+    showToast(`'${tpl.name}' 템플릿으로 새 페이지를 만들었습니다.`);
+  };
+
+  const handleCreateMeetingNote = (transcript) => {
+    const safe = transcript.replace(/</g, "&lt;");
+    const newPage = {
+      id: `pg_${Date.now()}`,
+      space: "Private",
+      icon: "🗒️",
+      title: "회의 음성 전사 노트",
+      cover: "",
+      favorite: false,
+      updatedAt: "방금 생성",
+      comments: [],
+      htmlContent: `<h2>전사 내용</h2><p>${safe}</p>`,
+      plainText: transcript,
+      blocks: []
+    };
+    setPages((prev) => [newPage, ...prev]);
+    handleNavigate({ type: "page", id: newPage.id });
+    showToast("회의록 페이지를 저장했습니다.");
+  };
+
+  const handleExportData = () => {
+    try {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        tasks,
+        pages,
+        chatMessages
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `notion-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("워크스페이스 백업 파일을 다운로드했습니다.");
+    } catch (err) {
+      console.error("백업 내보내기 실패:", err);
+      showToast("백업 파일을 생성하지 못했습니다.");
+    }
+  };
+
+  const handleImportData = async (file) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.pages)) {
+        throw new Error("올바른 Notion 백업 JSON 형식이 아닙니다.");
+      }
+      setTasks(parsed.tasks);
+      setPages(parsed.pages);
+      if (Array.isArray(parsed.chatMessages)) {
+        setChatMessages(parsed.chatMessages);
+      }
+      showToast("백업 데이터를 성공적으로 복원했습니다.");
+    } catch (err) {
+      console.error("백업 불러오기 실패:", err);
+      showToast(err?.message || "백업 파일을 읽지 못했습니다.");
+    }
+  };
+
+  const handleSaveTask = (payload) => {
+    if (payload.id) {
+      setTasks((prev) => prev.map((t) => (t.id === payload.id ? { ...t, ...payload } : t)));
+      showToast("작업을 수정했습니다.");
+    } else {
+      setTasks((prev) => [{ ...payload, id: `t_${Date.now()}` }, ...prev]);
+      showToast("새 작업을 추가했습니다.");
+    }
+    setModalState(null);
+  };
+
+  const handleDeleteTask = (taskId) => {
+    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    setModalState(null);
+    showToast("작업을 삭제했습니다.");
+  };
+
+  const handleCycleStatus = (taskId) => {
+    const order = ["시작 전", "진행 중", "완료"];
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== taskId) return t;
+        const nextStatus = order[(order.indexOf(t.status) + 1) % order.length];
+        showToast(`'${t.title}' → '${nextStatus}'`);
+        return { ...t, status: nextStatus };
+      })
+    );
+  };
+
+  const handleToggleTheme = () => {
+    const nextDark = document.documentElement.classList.toggle("dark");
+    setIsDark(nextDark);
+    try {
+      localStorage.setItem("rea_notion_theme", nextDark ? "dark" : "light");
+    } catch (err) {
+      console.warn("테마 저장 실패:", err);
+    }
+  };
+
+  const handleToggleContrast = () => {
+    const current = document.documentElement.getAttribute("data-contrast");
+    const next = current === "high" ? "standard" : "high";
+    document.documentElement.setAttribute("data-contrast", next);
+    try {
+      localStorage.setItem("rea_notion_contrast", next);
+    } catch (err) {
+      console.warn("고대비 저장 실패:", err);
+    }
+    showToast(next === "high" ? "고대비 모드를 켰습니다." : "표준 대비 모드입니다.");
+  };
+
+  const handleResetAll = () => {
+    setTasks(structuredClone(DEFAULT_TASKS));
+    setPages(structuredClone(DEFAULT_PAGES));
+    showToast("초기 샘플 데이터로 복원했습니다.");
+  };
+
+  const handleSidebarToggle = () => {
+    if (window.innerWidth >= 1024) {
+      setSidebarCollapsedDesktop((v) => !v);
+    } else {
+      setSidebarOpenMobile((v) => !v);
+    }
+  };
+
+  const currentPage =
+    activeRoute.type === "page" ? pages.find((p) => p.id === activeRoute.id) : null;
+
+  const breadcrumbLabel = (() => {
+    if (activeRoute.type === "tasks") return "작업";
+    if (activeRoute.type === "home") return "홈";
+    if (activeRoute.type === "chat") return "채팅";
+    if (activeRoute.type === "meetings") return "회의";
+    if (activeRoute.type === "library") return "라이브러리";
+    if (currentPage) return `${currentPage.icon ? `${currentPage.icon} ` : ""}${currentPage.title || "새 페이지"}`;
+    return "Notion";
+  })();
+
+  const unreadCount = notifications.filter((n) => n.unread).length;
+
+  return (
+    <div className="app-shell">
+      <Sidebar
+        isOpen={sidebarOpenMobile}
+        isCollapsed={sidebarCollapsedDesktop}
+        activeRoute={activeRoute}
+        pages={pages}
+        unreadCount={unreadCount}
+        isDark={isDark}
+        onCloseMobile={() => {
+          if (window.innerWidth >= 1024) setSidebarCollapsedDesktop(true);
+          else setSidebarOpenMobile(false);
+        }}
+        onNavigate={handleNavigate}
+        onCreateNewPage={handleCreateNewPage}
+        onCreateNewChat={handleCreateNewChat}
+        onOpenSearch={() => setIsSearchOpen(true)}
+        onOpenInbox={() => setIsInboxOpen(true)}
+        onToggleTheme={handleToggleTheme}
+        onResetAll={handleResetAll}
+      />
+
+      <div className="main-area">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={handleSidebarToggle}
+              aria-label="사이드바 열기/닫기"
+            >
+              <IconMenu />
+            </button>
+            <div className="breadcrumb" aria-label="현재 위치">
+              <span>{currentPage ? currentPage.space : "L HQ"}</span>
+              <span aria-hidden="true">/</span>
+              <strong>{breadcrumbLabel}</strong>
+              {currentPage?.space === "Private" && (
+                <span className="privacy-pill">
+                  <IconLock />
+                  <span>비공개</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="topbar-right">
+            <span className="topbar-meta">
+              {currentPage ? currentPage.updatedAt : "로컬 자동 저장됨"}
+            </span>
+            {currentPage && (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="즐겨찾기 토글"
+                title="즐겨찾기"
+                onClick={() => {
+                  handleUpdatePage(currentPage.id, { favorite: !currentPage.favorite });
+                  showToast(
+                    !currentPage.favorite ? "즐겨찾기에 추가했습니다." : "즐겨찾기에서 해제했습니다."
+                  );
+                }}
+              >
+                <IconStar filled={currentPage.favorite} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard?.writeText(window.location.href);
+                  showToast("현재 링크를 복사했습니다.");
+                } catch (err) {
+                  console.warn("클립보드 복사 실패:", err);
+                  showToast("이 환경에서는 자동 복사가 제한됩니다.");
+                }
+              }}
+            >
+              <IconShare width={15} height={15} />
+              <span>공유</span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={handleToggleContrast}
+              aria-label="고대비 모드 전환"
+              title="고대비 모드 전환"
+            >
+              <IconContrast />
+            </button>
+          </div>
+        </header>
+
+        <main className="page-container">
+          {activeRoute.type === "tasks" && (
+            <TasksDatabaseView
+              tasks={tasks}
+              onOpenModal={(cfg) => setModalState(cfg)}
+              onCycleStatus={handleCycleStatus}
+            />
+          )}
+
+          {activeRoute.type === "page" && (
+            <PageEditorView
+              page={currentPage}
+              onUpdatePage={handleUpdatePage}
+              onDeletePage={handleDeletePage}
+              onOpenAi={() => setIsFloatingAiOpen(true)}
+              onNavigateTasks={() => handleNavigate({ type: "tasks" })}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeRoute.type === "home" && (
+            <HomeView
+              tasks={tasks}
+              pages={pages}
+              events={DEFAULT_EVENTS}
+              onNavigate={handleNavigate}
+              onCreateNewPage={handleCreateNewPage}
+              onCreateNewChat={handleCreateNewChat}
+            />
+          )}
+
+          {activeRoute.type === "chat" && (
+            <ChatView
+              messages={chatMessages}
+              onAddMemo={handleAddMemo}
+              onAskAi={handleAskAiInChat}
+              onClearChat={handleCreateNewChat}
+              onSaveToPage={handleSaveChatToPage}
+            />
+          )}
+
+          {activeRoute.type === "meetings" && (
+            <MeetingsView
+              events={DEFAULT_EVENTS}
+              onCreateMeetingNote={handleCreateMeetingNote}
+            />
+          )}
+
+          {activeRoute.type === "library" && (
+            <LibraryView
+              pages={pages}
+              onNavigate={handleNavigate}
+              onApplyTemplate={handleApplyTemplate}
+              onExportData={handleExportData}
+              onImportData={handleImportData}
+            />
+          )}
+        </main>
+      </div>
+
+      {modalState && (
+        <TaskDetailModal
+          modalState={modalState}
+          onClose={() => setModalState(null)}
+          onSave={handleSaveTask}
+          onDelete={handleDeleteTask}
+        />
+      )}
+
+      <CommandSearchModal
+        isOpen={isSearchOpen}
+        tasks={tasks}
+        pages={pages}
+        onClose={() => setIsSearchOpen(false)}
+        onNavigate={handleNavigate}
+        onOpenTask={(task) => setModalState({ task })}
+      />
+
+      <InboxModal
+        isOpen={isInboxOpen}
+        notifications={notifications}
+        onClose={() => setIsInboxOpen(false)}
+        onMarkAllRead={() => {
+          setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+          showToast("모든 알림을 읽음 처리했습니다.");
+        }}
+      />
+
+      <FloatingAiWidget
+        tasks={tasks}
+        pages={pages}
+        isOpen={isFloatingAiOpen}
+        onToggle={() => setIsFloatingAiOpen((v) => !v)}
+      />
+
+      {toastMsg && (
+        <div className="toast" role="status" aria-live="polite">
+          {toastMsg}
+        </div>
+      )}
+    </div>
+  );
+}
