@@ -418,6 +418,20 @@ export default function App() {
     showToast("초기 샘플 데이터로 복원했습니다.");
   };
 
+  const handleAiAutofill = () => {
+    setTasks((prev) =>
+      prev.map((t) => ({
+        ...t,
+        priority: t.priority || (t.status === "진행 중" ? "높음" : "중간"),
+        summary:
+          t.summary && t.summary.trim()
+            ? t.summary
+            : `'${t.title}' 작업의 실행 계획 및 완료 기준을 정리한 자동 요약입니다.`
+      }))
+    );
+    showToast("비어 있는 우선순위와 요약을 AI로 자동 채웠습니다.");
+  };
+
   const handleSidebarToggle = () => {
     if (window.innerWidth >= 1024) {
       setSidebarCollapsedDesktop((v) => !v);
@@ -558,6 +572,8 @@ export default function App() {
               tasks={tasks}
               onOpenModal={(cfg) => setModalState(cfg)}
               onCycleStatus={handleCycleStatus}
+              onAiAutofill={handleAiAutofill}
+              onNotify={showToast}
             />
           )}
 

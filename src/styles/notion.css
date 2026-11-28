@@ -1512,6 +1512,224 @@ textarea:focus-visible,
   }
 }
 
+/* 갤러리 뷰 & 리스트 뷰 & 타임라인 뷰 */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+.gallery-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.gallery-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.gallery-cover {
+  height: 76px;
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-primary);
+  font-size: 13px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.gallery-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.list-view-wrap {
+  border-top: 1px solid var(--border-primary);
+}
+
+.list-row {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-primary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+
+.list-row:hover {
+  background: var(--bg-subtle);
+}
+
+.timeline-wrap {
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  overflow-x: auto;
+}
+
+.timeline-row {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  align-items: center;
+  border-bottom: 1px solid var(--border-primary);
+  min-width: 640px;
+}
+
+.timeline-label {
+  padding: 10px 14px;
+  font-weight: 500;
+  font-size: 14.5px;
+  border-right: 1px solid var(--border-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.timeline-track {
+  position: relative;
+  height: 44px;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+}
+
+.timeline-bar {
+  height: 28px;
+  border-radius: 7px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 조건부 행 색상 강조 */
+tr.cond-highlight-doing {
+  background: rgba(0, 113, 227, 0.055);
+}
+
+tr.cond-highlight-high {
+  background: rgba(217, 45, 32, 0.06);
+}
+
+/* 보기 설정(View settings) 우측 드로어 / 모바일 바텀시트 */
+.settings-drawer {
+  position: fixed;
+  right: 0;
+  left: 0;
+  bottom: 0;
+  max-height: 84dvh;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border-strong);
+  border-radius: 18px 18px 0 0;
+  box-shadow: var(--shadow-lg);
+  padding: 18px 18px calc(24px + env(safe-area-inset-bottom));
+  z-index: 85;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 8px 6px 2px;
+}
+
+.settings-row {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14.5px;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.settings-row:hover {
+  background: var(--bg-hover);
+}
+
+.settings-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-row-value {
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+/* 새 페이지 하단 ... 팝오버 메뉴 */
+.starter-menu-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.starter-popover {
+  position: absolute;
+  left: 0;
+  bottom: 52px;
+  width: 220px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  padding: 6px;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.starter-popover-divider {
+  border: none;
+  border-top: 1px solid var(--border-primary);
+  margin: 4px 0;
+}
+
+@media (min-width: 768px) {
+  .gallery-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .settings-drawer {
+    left: auto;
+    top: 56px;
+    bottom: 16px;
+    right: 16px;
+    width: 320px;
+    max-height: calc(100vh - 72px);
+    border-radius: 14px;
+    border: 1px solid var(--border-strong);
+  }
+}
+
 /* 태블릿 이상 */
 @media (min-width: 768px) {
   .topbar-meta { display: inline-block; }

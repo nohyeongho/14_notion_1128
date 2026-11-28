@@ -223,3 +223,43 @@ export const IconUpload = (p) => (
     <line x1="12" y1="3" x2="12" y2="15" />
   </svg>
 );
+
+export const IconSliders = (p) => (
+  <svg {...baseProps} {...p}>
+    <line x1="4" y1="7" x2="20" y2="7" />
+    <line x1="4" y1="17" x2="20" y2="17" />
+    <circle cx="9" cy="7" r="2" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="17" r="2" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconGallery = (p) => (
+  <svg {...baseProps} {...p}>
+    <rect x="3" y="3" width="8" height="8" rx="1.5" />
+    <rect x="13" y="3" width="8" height="8" rx="1.5" />
+    <rect x="3" y="13" width="8" height="8" rx="1.5" />
+    <rect x="13" y="13" width="8" height="8" rx="1.5" />
+  </svg>
+);
+
+export const IconTimeline = (p) => (
+  <svg {...baseProps} {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M7 9h6M10 14h7" />
+  </svg>
+);
+
+export const IconMoreHorizontal = (p) => (
+  <svg {...baseProps} {...p}>
+    <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconEye = (p) => (
+  <svg {...baseProps} {...p}>
+    <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
+    <circle cx="12" cy="12" r="2.5" />
+  </svg>
+);

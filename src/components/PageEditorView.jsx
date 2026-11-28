@@ -1,13 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import { COVER_PRESETS, ICON_PRESETS, PAGE_TEMPLATES } from "../data/initialData";
 import {
+  IconBoard,
+  IconCalendar,
   IconChat,
+  IconDownload,
+  IconGallery,
   IconImage,
   IconLibrary,
+  IconList,
   IconMic,
+  IconMoreHorizontal,
+  IconPlus,
   IconSmile,
   IconSparkles,
   IconTable,
+  IconTimeline,
   IconTrash
 } from "./Icons";
 
@@ -74,9 +82,11 @@ export default function PageEditorView({
   onNotify
 }) {
   const editorRef = useRef(null);
+  const importInputRef = useRef(null);
   const [showCoverPicker, setShowCoverPicker] = useState(false);
   const [showIconPicker, setShowIconPicker] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showDbMenu, setShowDbMenu] = useState(false);
   const [showCommentBox, setShowCommentBox] = useState(false);
   const [commentInput, setCommentInput] = useState("");
   const [showSlashMenu, setShowSlashMenu] = useState(false);
@@ -199,6 +209,64 @@ export default function PageEditorView({
     });
     setShowTemplates(false);
     onNotify(`'${tpl.name}' 템플릿을 적용했습니다.`);
+  };
+
+  const insertInlineDb = (layout) => {
+    const defaultRows = [
+      { id: `r1_${Date.now()}`, name: "항목 1", status: "시작 전", note: "내용을 입력하세요" },
+      { id: `r2_${Date.now()}`, name: "항목 2", status: "진행 중", note: "진행 중인 항목" }
+    ];
+    onUpdatePage(page.id, {
+      inlineDb: {
+        title: "인라인 데이터베이스",
+        layout,
+        rows: page.inlineDb?.rows?.length ? page.inlineDb.rows : defaultRows
+      },
+      updatedAt: "방금 자동 저장됨"
+    });
+    setShowDbMenu(false);
+    const labelMap = { table: "표", board: "보드", list: "리스트", timeline: "타임라인", calendar: "캘린더", gallery: "갤러리" };
+    onNotify(`페이지에 '${labelMap[layout] || layout}' 데이터베이스를 추가했습니다.`);
+  };
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let importedRows = [];
+      if (file.name.toLowerCase().endsWith(".json")) {
+        const parsed = JSON.parse(text);
+        const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed.tasks) ? parsed.tasks : [];
+        importedRows = arr.slice(0, 30).map((item, idx) => ({
+          id: `imp_${Date.now()}_${idx}`,
+          name: item.title || item.name || `가져온 항목 ${idx + 1}`,
+          status: item.status || "시작 전",
+          note: item.summary || item.note || ""
+        }));
+      } else {
+        const lines = text.split(/\r?\n/).filter((l) => l.trim());
+        importedRows = lines.slice(0, 30).map((line, idx) => {
+          const cols = line.split(",");
+          return {
+            id: `csv_${Date.now()}_${idx}`,
+            name: (cols[0] || "").trim() || `행 ${idx + 1}`,
+            status: (cols[1] || "").trim() || "시작 전",
+            note: (cols[2] || "").trim() || ""
+          };
+        });
+      }
+      if (importedRows.length === 0) throw new Error("가져올 데이터가 비어 있습니다.");
+      onUpdatePage(page.id, {
+        inlineDb: { title: file.name, layout: "table", rows: importedRows },
+        updatedAt: "방금 자동 저장됨"
+      });
+      setShowDbMenu(false);
+      onNotify(`'${file.name}'에서 ${importedRows.length}개 항목을 가져왔습니다.`);
+    } catch (err) {
+      onNotify(err?.message || "파일을 가져오는 중 오류가 발생했습니다.");
+    }
   };
 
   return (
@@ -387,8 +455,169 @@ export default function PageEditorView({
         )}
       </div>
 
+      {/* 페이지 내부 인라인 데이터베이스 */}
+      {page.inlineDb && (
+        <div className="card-box" style={{ marginBottom: "22px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+            <strong>{page.inlineDb.title || "인라인 데이터베이스"}</strong>
+            <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+              {[
+                { id: "table", label: "표" },
+                { id: "board", label: "보드" },
+                { id: "list", label: "리스트" },
+                { id: "gallery", label: "갤러리" }
+              ].map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  className={`view-tab ${page.inlineDb.layout === l.id ? "active" : ""}`}
+                  style={{ minHeight: "36px", padding: "0 10px", fontSize: "13px" }}
+                  onClick={() =>
+                    onUpdatePage(page.id, {
+                      inlineDb: { ...page.inlineDb, layout: l.id },
+                      updatedAt: "방금 자동 저장됨"
+                    })
+                  }
+                >
+                  {l.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ minWidth: "36px", minHeight: "36px", color: "#d92d20" }}
+                title="인라인 데이터베이스 제거"
+                onClick={() => onUpdatePage(page.id, { inlineDb: null, updatedAt: "방금 자동 저장됨" })}
+              >
+                <IconTrash width={14} height={14} />
+              </button>
+            </div>
+          </div>
+
+          {page.inlineDb.layout === "board" ? (
+            <div className="board-grid">
+              {["시작 전", "진행 중", "완료"].map((st) => (
+                <div key={st} className="board-column">
+                  <strong style={{ fontSize: "13.5px" }}>{st}</strong>
+                  {(page.inlineDb.rows || []).filter((r) => r.status === st).map((r) => (
+                    <div key={r.id} className="board-card">
+                      <div className="board-card-title">{r.name}</div>
+                      <div className="board-card-meta">{r.note}</div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : page.inlineDb.layout === "gallery" ? (
+            <div className="gallery-grid">
+              {(page.inlineDb.rows || []).map((r) => (
+                <div key={r.id} className="gallery-card">
+                  <div className="gallery-cover"><span>{r.status}</span></div>
+                  <div className="gallery-body">
+                    <strong>{r.name}</strong>
+                    <span style={{ fontSize: "13px", color: "var(--text-muted)" }}>{r.note}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="table-scroll-wrap">
+              <table className="notion-table" style={{ minWidth: "460px" }}>
+                <thead>
+                  <tr>
+                    <th>이름</th>
+                    <th>상태</th>
+                    <th>메모</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(page.inlineDb.rows || []).map((row) => (
+                    <tr key={row.id}>
+                      <td>
+                        <input
+                          type="text"
+                          className="control-input"
+                          style={{ border: "none", background: "transparent", width: "100%", padding: "0" }}
+                          value={row.name}
+                          onChange={(e) => {
+                            const nextRows = page.inlineDb.rows.map((r) =>
+                              r.id === row.id ? { ...r, name: e.target.value } : r
+                            );
+                            onUpdatePage(page.id, {
+                              inlineDb: { ...page.inlineDb, rows: nextRows },
+                              updatedAt: "방금 자동 저장됨"
+                            });
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className={`status-pill ${row.status === "완료" ? "status-done" : row.status === "진행 중" ? "status-doing" : "status-todo"}`}
+                          onClick={() => {
+                            const order = ["시작 전", "진행 중", "완료"];
+                            const nextStatus = order[(order.indexOf(row.status) + 1) % order.length];
+                            const nextRows = page.inlineDb.rows.map((r) =>
+                              r.id === row.id ? { ...r, status: nextStatus } : r
+                            );
+                            onUpdatePage(page.id, {
+                              inlineDb: { ...page.inlineDb, rows: nextRows },
+                              updatedAt: "방금 자동 저장됨"
+                            });
+                          }}
+                        >
+                          <span className="status-dot" aria-hidden="true" />
+                          <span>{row.status}</span>
+                        </button>
+                      </td>
+                      <td>
+                        <input
+                          type="text"
+                          className="control-input"
+                          style={{ border: "none", background: "transparent", width: "100%", padding: "0" }}
+                          value={row.note}
+                          onChange={(e) => {
+                            const nextRows = page.inlineDb.rows.map((r) =>
+                              r.id === row.id ? { ...r, note: e.target.value } : r
+                            );
+                            onUpdatePage(page.id, {
+                              inlineDb: { ...page.inlineDb, rows: nextRows },
+                              updatedAt: "방금 자동 저장됨"
+                            });
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div>
+            <button
+              type="button"
+              className="add-row-btn"
+              onClick={() => {
+                const nextRows = [
+                  ...(page.inlineDb.rows || []),
+                  { id: `r_${Date.now()}`, name: "새 항목", status: "시작 전", note: "" }
+                ];
+                onUpdatePage(page.id, {
+                  inlineDb: { ...page.inlineDb, rows: nextRows },
+                  updatedAt: "방금 자동 저장됨"
+                });
+              }}
+            >
+              <IconPlus width={14} height={14} />
+              <span>새 항목 추가</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="starter-section">
-        <div className="starter-label">시작하기 (Get started with)</div>
+        <div className="starter-label">시작하기</div>
         <div className="starter-chips">
           <button type="button" className="starter-chip" onClick={handleStartTranscribing}>
             <IconMic width={15} height={15} />
@@ -398,7 +627,7 @@ export default function PageEditorView({
             <IconSparkles width={15} height={15} />
             <span>AI에게 물어보기</span>
           </button>
-          <button type="button" className="starter-chip" onClick={onNavigateTasks}>
+          <button type="button" className="starter-chip" onClick={() => setShowDbMenu((v) => !v)}>
             <IconTable width={15} height={15} />
             <span>데이터베이스</span>
           </button>
@@ -410,6 +639,70 @@ export default function PageEditorView({
             <IconLibrary width={15} height={15} />
             <span>템플릿</span>
           </button>
+
+          <div className="starter-menu-wrap">
+            <button
+              type="button"
+              className="starter-chip"
+              aria-label="데이터베이스 및 가져오기 더 보기"
+              onClick={() => setShowDbMenu((v) => !v)}
+            >
+              <IconMoreHorizontal width={16} height={16} />
+            </button>
+
+            {showDbMenu && (
+              <div className="starter-popover" role="menu" aria-label="데이터베이스 레이아웃 선택">
+                {[
+                  { id: "table", label: "표", icon: <IconTable width={15} height={15} /> },
+                  { id: "board", label: "보드", icon: <IconBoard width={15} height={15} /> },
+                  { id: "list", label: "리스트", icon: <IconList width={15} height={15} /> },
+                  { id: "timeline", label: "타임라인", icon: <IconTimeline width={15} height={15} /> },
+                  { id: "calendar", label: "캘린더", icon: <IconCalendar width={15} height={15} /> },
+                  { id: "gallery", label: "갤러리", icon: <IconGallery width={15} height={15} /> }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="menuitem"
+                    className="slash-item"
+                    onClick={() => insertInlineDb(opt.id)}
+                  >
+                    {opt.icon}
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+                <hr className="starter-popover-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="slash-item"
+                  onClick={() => importInputRef.current?.click()}
+                >
+                  <IconDownload width={15} height={15} />
+                  <span>가져오기 (CSV/JSON)</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="slash-item"
+                  onClick={() => {
+                    setShowDbMenu(false);
+                    onNavigateTasks();
+                  }}
+                >
+                  <IconTable width={15} height={15} />
+                  <span>작업 DB로 이동</span>
+                </button>
+              </div>
+            )}
+          </div>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".csv,.json,application/json,text/csv"
+            hidden
+            onChange={handleImportFile}
+          />
         </div>
 
         {showTemplates && (
