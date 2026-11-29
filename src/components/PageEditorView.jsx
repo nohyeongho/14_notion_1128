@@ -157,6 +157,16 @@ function sanitizeRichHtml(rawHtml) {
       badEl.remove();
     }
   });
+  // 모바일 좌우 터치 슬라이드를 위해 본문 내 표를 가로 스크롤 래퍼로 감싼다.
+  doc.querySelectorAll("table").forEach((tbl) => {
+    if (tbl.closest("table") !== tbl) return;
+    if (!tbl.parentElement?.classList.contains("table-scroll-wrap")) {
+      const wrap = doc.createElement("div");
+      wrap.className = "table-scroll-wrap";
+      tbl.parentNode.insertBefore(wrap, tbl);
+      wrap.appendChild(tbl);
+    }
+  });
   return doc.body.innerHTML;
 }
 
@@ -188,6 +198,7 @@ function blocksToHtml(blocks) {
  */
 export default function PageEditorView({
   page,
+  isToolbarPinned = true,
   onUpdatePage,
   onDeletePage,
   onOpenAi,
@@ -369,9 +380,9 @@ export default function PageEditorView({
     if (!editorRef.current) return;
     editorRef.current.focus();
     const tableHtml =
-      `<table><thead><tr style="height: 38px;"><th style="width: 180px;">항목 1</th><th style="width: 180px;">항목 2</th><th style="width: 180px;">항목 3</th></tr></thead>` +
+      `<div class="table-scroll-wrap"><table><thead><tr style="height: 38px;"><th style="width: 180px;">항목 1</th><th style="width: 180px;">항목 2</th><th style="width: 180px;">항목 3</th></tr></thead>` +
       `<tbody><tr style="height: 38px;"><td style="width: 180px;"><br></td><td style="width: 180px;"><br></td><td style="width: 180px;"><br></td></tr>` +
-      `<tr style="height: 38px;"><td style="width: 180px;"><br></td><td style="width: 180px;"><br></td><td style="width: 180px;"><br></td></tr></tbody></table><p><br></p>`;
+      `<tr style="height: 38px;"><td style="width: 180px;"><br></td><td style="width: 180px;"><br></td><td style="width: 180px;"><br></td></tr></tbody></table></div><p><br></p>`;
     document.execCommand("insertHTML", false, tableHtml);
     setShowSlashMenu(false);
     syncEditorContent();
@@ -525,6 +536,16 @@ export default function PageEditorView({
           tn.replaceWith(...span.childNodes);
         });
       }
+      // 붙여넣은 표를 모바일 가로 스크롤 컨테이너(.table-scroll-wrap)로 감싼다.
+      editorRef.current.querySelectorAll("table").forEach((tbl) => {
+        if (tbl.closest("table") !== tbl) return;
+        if (!tbl.parentElement?.classList.contains("table-scroll-wrap")) {
+          const wrap = document.createElement("div");
+          wrap.className = "table-scroll-wrap";
+          tbl.parentNode.insertBefore(wrap, tbl);
+          wrap.appendChild(tbl);
+        }
+      });
       syncEditorContent();
     }, 0);
   };
@@ -583,7 +604,12 @@ export default function PageEditorView({
   const deleteTable = () => {
     const ctx = getTableCtx();
     if (!ctx) return;
-    ctx.table.remove();
+    const parent = ctx.table.parentElement;
+    if (parent && parent.classList.contains("table-scroll-wrap")) {
+      parent.remove();
+    } else {
+      ctx.table.remove();
+    }
     activeTableCellRef.current = null;
     setIsInTable(false);
     syncEditorContent();
@@ -1262,7 +1288,7 @@ export default function PageEditorView({
       {/* 인라인 DB가 없을 때만 백지 메모장 에디터와 통합 고정 편집 도구 박스 표시 */}
       {!page.inlineDb && (
         <>
-          <div className="editor-sticky-dock">
+          <div className={`editor-sticky-dock ${isToolbarPinned ? "pinned" : ""}`}>
             {/* 미니 서식 툴바: 마우스/터치로 굵게·제목·목록·형광펜·표 삽입·글꼴·간격 적용 */}
             <div className="format-toolbar" role="toolbar" aria-label="텍스트 서식">
             {[

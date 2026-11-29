@@ -9,6 +9,7 @@ import {
   IconInbox,
   IconLibrary,
   IconMoon,
+  IconPenTool,
   IconPlus,
   IconRotateCcw,
   IconSearch,
@@ -161,6 +162,14 @@ export default function Sidebar({
           >
             <IconLibrary width={16} height={16} />
             <span className="nav-item-label">라이브러리</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-item ${isRouteActive("notepad") ? "active" : ""}`}
+            onClick={() => onNavigate({ type: "notepad" })}
+          >
+            <IconPenTool width={16} height={16} />
+            <span className="nav-item-label">필기 메모장</span>
           </button>
 
           {favorites.length > 0 && (

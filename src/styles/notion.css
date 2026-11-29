@@ -228,6 +228,15 @@ textarea:focus-visible,
   color: var(--text-primary);
 }
 
+.icon-btn.pin-active {
+  color: var(--accent-blue);
+  background: rgba(0, 113, 227, 0.1);
+}
+
+html.dark .icon-btn.pin-active {
+  background: rgba(41, 151, 255, 0.16);
+}
+
 .badge-dot {
   position: absolute;
   top: 11px;
@@ -733,8 +742,10 @@ textarea:focus-visible,
 
 .table-scroll-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
 }
 
 .notion-table {
@@ -1069,6 +1080,8 @@ textarea:focus-visible,
 
 /* 순수 백지 리치 에디터 */
 .notion-rich-editor {
+  min-width: 0;
+  max-width: 100%;
   min-height: 320px;
   padding: 4px 2px 36px;
   font-size: 16.5px;
@@ -1167,13 +1180,17 @@ textarea:focus-visible,
   opacity: 0.82;
 }
 
-/* 본문 내 삽입된 표 스타일 (가로·세로 크기 조절 지원) */
+/* 본문 내 삽입된 표 스타일 (모바일 가로 슬라이드 + 가로·세로 크기 조절 지원) */
+.notion-rich-editor .table-scroll-wrap {
+  margin: 12px 0;
+}
+
 .notion-rich-editor table {
-  width: auto;
-  min-width: 280px;
-  max-width: 100%;
+  width: max-content;
+  min-width: 540px;
+  max-width: none;
   border-collapse: collapse;
-  margin: 14px 0;
+  margin: 4px 0;
   table-layout: fixed;
 }
 
@@ -1181,7 +1198,7 @@ textarea:focus-visible,
 .notion-rich-editor td {
   border: 1px solid var(--border-strong);
   padding: 8px 10px;
-  min-width: 60px;
+  min-width: 140px;
   min-height: 36px;
   vertical-align: top;
   font-size: 15px;
@@ -1216,10 +1233,13 @@ textarea:focus-visible,
   gap: 2px;
 }
 
-/* 첨부1 스타일: 표 셀 클릭 시 나타나는 표 편집 도구 (통합 박스 내부용) */
+/* 첨부1 스타일: 표 셀 클릭 시 나타나는 표 편집 도구 (모바일에서는 가로 스와이프 지원) */
 .table-edit-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   align-items: center;
   gap: 4px;
   padding-top: 6px;
@@ -1227,9 +1247,14 @@ textarea:focus-visible,
   border-top: 1px solid var(--border-primary);
 }
 
+.table-edit-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
 .table-tool-group {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 1px;
   padding-right: 6px;
   border-right: 1px solid var(--border-primary);
@@ -2022,11 +2047,9 @@ textarea:focus-visible,
   text-overflow: ellipsis;
 }
 
-/* 스크롤 시에도 상단에 고정되는 통합 편집 도구 사각 박스 */
+/* 통합 편집 도구 사각 박스 (핀 고정 시 상단 sticky 유지, 해제 시 스크롤에 따라 이동) */
 .editor-sticky-dock {
-  position: sticky;
-  top: calc(var(--topbar-height) + env(safe-area-inset-top) + 4px);
-  z-index: 18;
+  position: static;
   background: var(--bg-glass);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -2037,17 +2060,30 @@ textarea:focus-visible,
   box-shadow: var(--shadow-sm);
 }
 
-/* 에디터 상단 미니 서식 툴바 */
+.editor-sticky-dock.pinned {
+  position: sticky;
+  top: calc(var(--topbar-height) + env(safe-area-inset-top) + 4px);
+  z-index: 18;
+}
+
+/* 에디터 상단 미니 서식 툴바 (모바일에서는 한 줄 가로 스와이프) */
 .format-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   align-items: center;
   gap: 3px;
 }
 
+.format-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
 .format-btn {
   min-width: 30px;
-  min-height: 30px;
+  min-height: 32px;
   padding: 0 8px;
   border-radius: 6px;
   font-size: 13px;
@@ -2056,6 +2092,8 @@ textarea:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .format-btn:hover {
@@ -2064,7 +2102,7 @@ textarea:focus-visible,
 }
 
 .format-select {
-  min-height: 30px;
+  min-height: 32px;
   padding: 0 6px;
   border-radius: 6px;
   border: 1px solid var(--border-primary);
@@ -2073,6 +2111,7 @@ textarea:focus-visible,
   font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .format-select:hover {
@@ -2102,6 +2141,21 @@ textarea:focus-visible,
   }
   .notion-peek-prop-row {
     grid-template-columns: 140px 1fr;
+  }
+  .format-toolbar,
+  .table-edit-toolbar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
+@media (max-width: 767px) {
+  .table-edit-toolbar .border-popover,
+  .table-edit-toolbar .color-popover {
+    position: fixed;
+    top: calc(var(--topbar-height) + env(safe-area-inset-top) + 104px);
+    right: 16px;
+    left: auto;
   }
 }
 
@@ -2656,4 +2710,322 @@ html.dark .layout-icon-item.selected {
   .toolbar-actions { flex-wrap: nowrap; }
   .control-input { flex: 0 1 190px; }
   .page-title { font-size: 32px; }
+}
+
+/* =========================================================
+   모바일 상단바 컴팩트 대응 & 클라우드 저장 버튼 최적화
+   ========================================================= */
+.cloud-save-btn {
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.cloud-save-label-full {
+  display: none;
+}
+
+.cloud-save-label-short {
+  display: inline;
+}
+
+.share-label {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .topbar {
+    padding: 0 8px 0 calc(8px + env(safe-area-inset-left));
+    padding-right: calc(8px + env(safe-area-inset-right));
+    gap: 6px;
+  }
+  .topbar-right {
+    gap: 2px;
+  }
+  .topbar-right .icon-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .topbar-right .share-btn {
+    min-height: 36px;
+    padding: 0 8px;
+  }
+}
+
+@media (min-width: 640px) {
+  .cloud-save-btn {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+  .cloud-save-label-full {
+    display: inline;
+  }
+  .cloud-save-label-short {
+    display: none;
+  }
+  .share-label {
+    display: inline;
+  }
+}
+
+/* =========================================================
+   S-Pen / 터치 필기 메모장 (갤럭시 탭 · 폴드 최적화)
+   ========================================================= */
+.handwriting-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.handwriting-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.handwriting-title-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+}
+
+.handwriting-title-input:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+}
+
+.handwriting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.handwriting-actions .btn-primary,
+.handwriting-actions .btn-ghost {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.handwriting-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+}
+
+.hw-tool-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-tool-btn {
+  min-height: 40px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-primary);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.hw-tool-btn.active {
+  background: var(--accent-blue);
+  color: #ffffff;
+  border-color: var(--accent-blue);
+}
+
+.hw-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hw-color-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 2px solid var(--border-primary);
+  cursor: pointer;
+  padding: 0;
+}
+
+.hw-color-btn.active {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 4px var(--accent-blue);
+}
+
+.hw-size-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-primary);
+  background: var(--bg-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.hw-size-btn.active {
+  border-color: var(--accent-blue);
+  background: var(--bg-hover);
+}
+
+.hw-size-dot {
+  border-radius: 999px;
+  background: var(--text-primary);
+}
+
+.hw-paper-select {
+  min-height: 40px;
+  padding: 0 10px;
+  font-size: 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-primary);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.handwriting-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 62dvh;
+  min-height: 360px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.handwriting-canvas-wrap.paper-blank {
+  background-color: #ffffff;
+}
+
+.handwriting-canvas-wrap.paper-lined {
+  background-color: #fffef9;
+  background-image: linear-gradient(to bottom, transparent 31px, #e5e7eb 32px);
+  background-size: 100% 32px;
+}
+
+.handwriting-canvas-wrap.paper-grid {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(to right, #eef0f4 1px, transparent 1px),
+    linear-gradient(to bottom, #eef0f4 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.handwriting-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.handwriting-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.handwriting-saved-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.handwriting-saved-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.hw-notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.hw-note-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-primary);
+  background: var(--bg-elevated);
+}
+
+.hw-note-card.active {
+  border-color: var(--accent-blue);
+}
+
+.hw-note-thumb {
+  width: 100%;
+  height: 110px;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-primary);
+  cursor: pointer;
+}
+
+.hw-note-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hw-note-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hw-note-date {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.hw-note-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+@media (min-width: 768px) {
+  .handwriting-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .handwriting-title-input {
+    max-width: 360px;
+  }
 }

@@ -79,6 +79,7 @@ export async function pushWorkspaceToCloud(roomId, payload) {
         tasks: payload.tasks,
         pages: payload.pages,
         chatMessages: payload.chatMessages,
+        handwritingNotes: Array.isArray(payload.handwritingNotes) ? payload.handwritingNotes : [],
         updatedAt: new Date().toISOString()
       },
       { merge: true }

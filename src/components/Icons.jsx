@@ -134,11 +134,11 @@ export const IconMoon = (p) => (
   </svg>
 );
 
-export const IconContrast = (p) => (
-  <svg {...baseProps} {...p}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 3v18" />
-    <path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none" />
+// 핀(고정) 아이콘: 편집 도구 상단 고정/해제 토글용
+export const IconPin = ({ filled = false, ...p }) => (
+  <svg {...baseProps} fill={filled ? "currentColor" : "none"} {...p}>
+    <path d="M12 17v5" />
+    <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
   </svg>
 );
 
@@ -323,5 +323,26 @@ export const IconLayout = (p) => (
   <svg {...baseProps} {...p}>
     <rect x="3" y="3" width="18" height="18" rx="2" />
     <path d="M3 9h18M9 21V9" />
+  </svg>
+);
+
+// 전체화면 아이콘 (활성 상태에 따라 확대/축소 전환)
+export const IconMaximize = ({ active = false, ...p }) => (
+  <svg {...baseProps} {...p}>
+    {active ? (
+      <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
+    ) : (
+      <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+    )}
+  </svg>
+);
+
+// 펜(필기 메모장) 아이콘
+export const IconPenTool = (p) => (
+  <svg {...baseProps} {...p}>
+    <path d="m12 19 7-7 3 3-7 7-3-3z" />
+    <path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+    <path d="m2 2 7.586 7.586" />
+    <circle cx="11" cy="11" r="2" />
   </svg>
 );

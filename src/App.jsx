@@ -12,8 +12,9 @@ import Sidebar from "./components/Sidebar";
 import { TaskDetailModal, TasksDatabaseView } from "./components/TasksDatabaseView";
 import PageEditorView from "./components/PageEditorView";
 import { ChatView, HomeView, LibraryView, MeetingsView } from "./components/WorkspaceViews";
+import HandwritingNoteView from "./components/HandwritingNoteView";
 import { CommandSearchModal, FloatingAiWidget, InboxModal } from "./components/Overlays";
-import { IconContrast, IconLock, IconMenu, IconShare, IconStar } from "./components/Icons";
+import { IconLock, IconMaximize, IconMenu, IconPin, IconShare, IconStar } from "./components/Icons";
 import {
   getWorkspaceRoomId,
   pushWorkspaceToCloud,
@@ -25,6 +26,7 @@ const TASKS_KEY = "rea_notion_tasks_v2";
 const PAGES_KEY = "rea_notion_pages_v2";
 const CHAT_KEY = "rea_notion_chat_v2";
 const COLS_KEY = "rea_notion_cols_v2";
+const HANDWRITING_KEY = "rea_notion_handwriting_v1";
 
 function safeReadStorage(key, fallback) {
   try {
@@ -53,12 +55,25 @@ export default function App() {
       }
     ])
   );
+  const [handwritingNotes, setHandwritingNotes] = useState(() =>
+    safeReadStorage(HANDWRITING_KEY, [])
+  );
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
 
   // 기본 진입 화면: 로그인 페이지 없이 바로 'L HQ / 작업'으로 진입
   const [activeRoute, setActiveRoute] = useState({ type: "tasks" });
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
   const [sidebarCollapsedDesktop, setSidebarCollapsedDesktop] = useState(false);
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains("dark"));
+  // 편집 도구 상단 고정(핀) 여부: 기본 고정(true), 다시 누르면 고정 해제
+  const [isToolbarPinned, setIsToolbarPinned] = useState(() => {
+    try {
+      const saved = localStorage.getItem("rea_notion_toolbar_pinned");
+      return saved === null ? true : saved === "true";
+    } catch {
+      return true;
+    }
+  });
   const [modalState, setModalState] = useState(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isInboxOpen, setIsInboxOpen] = useState(false);
@@ -112,6 +127,24 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(HANDWRITING_KEY, JSON.stringify(handwritingNotes));
+    } catch (err) {
+      console.error("필기 노트 저장 실패:", err);
+      showToast("브라우저 저장 공간에 필기 노트를 저장하지 못했습니다.");
+    }
+  }, [handwritingNotes]);
+
+  // 모바일/데스크톱 전체화면 상태 동기화 (ESC 또는 시스템 제스처로 해제 시 반영)
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(COLS_KEY, JSON.stringify(customColumns));
     } catch (err) {
       console.error("속성 저장 실패:", err);
@@ -146,6 +179,9 @@ export default function App() {
         if (Array.isArray(remoteData.tasks)) setTasks(remoteData.tasks);
         if (Array.isArray(remoteData.pages)) setPages(remoteData.pages);
         if (Array.isArray(remoteData.chatMessages)) setChatMessages(remoteData.chatMessages);
+        if (Array.isArray(remoteData.handwritingNotes)) {
+          setHandwritingNotes(remoteData.handwritingNotes);
+        }
         setHasUnsyncedChanges(false);
         setTimeout(() => {
           isRemoteUpdateRef.current = false;
@@ -161,7 +197,7 @@ export default function App() {
       return;
     }
     setHasUnsyncedChanges(true);
-  }, [tasks, pages, chatMessages]);
+  }, [tasks, pages, chatMessages, handwritingNotes]);
 
   const handleManualCloudSave = async () => {
     if (!isFirebaseConfigured()) {
@@ -169,7 +205,12 @@ export default function App() {
       return;
     }
     setIsSavingCloud(true);
-    const res = await pushWorkspaceToCloud(roomIdRef.current, { tasks, pages, chatMessages });
+    const res = await pushWorkspaceToCloud(roomIdRef.current, {
+      tasks,
+      pages,
+      chatMessages,
+      handwritingNotes
+    });
     setIsSavingCloud(false);
     if (res.ok) {
       setSyncStatus("synced");
@@ -448,16 +489,15 @@ export default function App() {
     }
   };
 
-  const handleToggleContrast = () => {
-    const current = document.documentElement.getAttribute("data-contrast");
-    const next = current === "high" ? "standard" : "high";
-    document.documentElement.setAttribute("data-contrast", next);
+  const handleToggleToolbarPin = () => {
+    const next = !isToolbarPinned;
+    setIsToolbarPinned(next);
     try {
-      localStorage.setItem("rea_notion_contrast", next);
+      localStorage.setItem("rea_notion_toolbar_pinned", String(next));
     } catch (err) {
-      console.warn("고대비 저장 실패:", err);
+      console.warn("핀 상태 저장 실패:", err);
     }
-    showToast(next === "high" ? "고대비 모드를 켰습니다." : "표준 대비 모드입니다.");
+    showToast(next ? "편집 도구 창을 상단에 고정했습니다." : "편집 도구 창 고정을 해제했습니다.");
   };
 
   const handleResetAll = () => {
@@ -480,6 +520,83 @@ export default function App() {
     showToast("비어 있는 우선순위와 요약을 AI로 자동 채웠습니다.");
   };
 
+  const handleToggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        if (!document.documentElement.requestFullscreen) {
+          showToast("이 브라우저는 전체화면 버튼을 지원하지 않습니다. '홈 화면에 추가'로 설치하면 전체화면으로 실행됩니다.");
+          return;
+        }
+        await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen?.();
+        setIsFullscreen(false);
+      }
+    } catch (err) {
+      console.warn("전체화면 전환 실패:", err);
+      showToast("전체화면 전환이 제한되었습니다. 브라우저 메뉴에서 '홈 화면에 추가'를 이용하면 주소창 없이 볼 수 있습니다.");
+    }
+  };
+
+  const handleSaveHandwritingNote = ({ id, title, paperStyle, dataUrl }) => {
+    const nowStr = formatNowDateTime();
+    const noteId = id || `hw_${Date.now()}`;
+    setHandwritingNotes((prev) => {
+      const exists = prev.some((n) => n.id === noteId);
+      if (exists) {
+        return prev.map((n) =>
+          n.id === noteId
+            ? { ...n, title, paperStyle, dataUrl, updatedAt: nowStr }
+            : n
+        );
+      }
+      return [
+        {
+          id: noteId,
+          title,
+          paperStyle,
+          dataUrl,
+          createdAt: nowStr,
+          updatedAt: nowStr
+        },
+        ...prev
+      ];
+    });
+    return noteId;
+  };
+
+  const handleDeleteHandwritingNote = (noteId) => {
+    setHandwritingNotes((prev) => prev.filter((n) => n.id !== noteId));
+    showToast("필기 노트를 삭제했습니다.");
+  };
+
+  const handleExportHandwritingToPage = (title, compositeDataUrl) => {
+    const nowStr = formatNowDateTime();
+    const safeTitle = (title || "필기 메모").replace(/</g, "&lt;");
+    const newPage = {
+      id: `pg_${Date.now()}`,
+      space: "Private",
+      icon: "✍️",
+      title: title || "필기 메모",
+      cover: "",
+      favorite: false,
+      createdAt: nowStr,
+      updatedAt: nowStr,
+      comments: [],
+      blocks: [
+        {
+          id: `hw_blk_${Date.now()}`,
+          type: "paragraph",
+          html: `<p><strong>${safeTitle}</strong></p><p><img src="${compositeDataUrl}" alt="${safeTitle}" style="max-width:100%;border-radius:8px;border:1px solid rgba(0,0,0,0.08);" /></p>`
+        }
+      ]
+    };
+    setPages((prev) => [newPage, ...prev]);
+    handleNavigate({ type: "page", id: newPage.id });
+    showToast("필기 노트를 새 페이지로 내보냈습니다.");
+  };
+
   const handleSidebarToggle = () => {
     if (window.innerWidth >= 1024) {
       setSidebarCollapsedDesktop((v) => !v);
@@ -497,6 +614,7 @@ export default function App() {
     if (activeRoute.type === "chat") return "채팅";
     if (activeRoute.type === "meetings") return "회의";
     if (activeRoute.type === "library") return "라이브러리";
+    if (activeRoute.type === "notepad") return "필기 메모장";
     if (currentPage) return `${currentPage.icon ? `${currentPage.icon} ` : ""}${currentPage.title || "새 페이지"}`;
     return "Notion";
   })();
@@ -553,22 +671,32 @@ export default function App() {
             {isFirebaseConfigured() ? (
               <button
                 type="button"
-                className={hasUnsyncedChanges ? "btn-primary" : "btn-ghost"}
-                style={{ minHeight: "44px", padding: "0 12px", fontSize: "13.5px" }}
+                className={`${hasUnsyncedChanges ? "btn-primary" : "btn-ghost"} cloud-save-btn`}
                 onClick={handleManualCloudSave}
                 disabled={isSavingCloud}
                 title="클릭하여 현재 변경 사항을 Firebase에 저장"
               >
-                {isSavingCloud
-                  ? "저장 중..."
-                  : hasUnsyncedChanges
-                  ? "☁️ 클라우드 저장"
-                  : syncStatus === "error"
-                  ? "⚠️ 다시 저장"
-                  : "🟢 클라우드 저장됨"}
+                <span className="cloud-save-label-full">
+                  {isSavingCloud
+                    ? "저장 중..."
+                    : hasUnsyncedChanges
+                    ? "☁️ 클라우드 저장"
+                    : syncStatus === "error"
+                    ? "⚠️ 다시 저장"
+                    : "🟢 클라우드 저장됨"}
+                </span>
+                <span className="cloud-save-label-short">
+                  {isSavingCloud
+                    ? "저장중"
+                    : hasUnsyncedChanges
+                    ? "☁️ 저장"
+                    : syncStatus === "error"
+                    ? "⚠️ 재시도"
+                    : "🟢 저장됨"}
+                </span>
               </button>
             ) : (
-              <span className="topbar-meta">로컬 자동 저장됨</span>
+              <span className="topbar-meta">로컬 저장</span>
             )}
             {currentPage && (
               <button
@@ -588,7 +716,9 @@ export default function App() {
             )}
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost share-btn"
+              aria-label="현재 링크 공유"
+              title="현재 링크 복사"
               onClick={async () => {
                 try {
                   await navigator.clipboard?.writeText(window.location.href);
@@ -600,16 +730,27 @@ export default function App() {
               }}
             >
               <IconShare width={15} height={15} />
-              <span>공유</span>
+              <span className="share-label">공유</span>
             </button>
             <button
               type="button"
-              className="icon-btn"
-              onClick={handleToggleContrast}
-              aria-label="고대비 모드 전환"
-              title="고대비 모드 전환"
+              className={`icon-btn ${isFullscreen ? "pin-active" : ""}`}
+              onClick={handleToggleFullscreen}
+              aria-pressed={isFullscreen}
+              aria-label={isFullscreen ? "전체화면 종료" : "전체화면 보기"}
+              title={isFullscreen ? "전체화면 종료" : "전체화면 보기 (주소창 숨기기)"}
             >
-              <IconContrast />
+              <IconMaximize active={isFullscreen} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn ${isToolbarPinned ? "pin-active" : ""}`}
+              onClick={handleToggleToolbarPin}
+              aria-pressed={isToolbarPinned}
+              aria-label={isToolbarPinned ? "편집 도구 고정 해제" : "편집 도구 상단 고정"}
+              title={isToolbarPinned ? "편집 도구 고정됨 (클릭 시 고정 해제)" : "편집 도구 고정 해제됨 (클릭 시 고정)"}
+            >
+              <IconPin filled={isToolbarPinned} />
             </button>
           </div>
         </header>
@@ -631,6 +772,7 @@ export default function App() {
           {activeRoute.type === "page" && (
             <PageEditorView
               page={currentPage}
+              isToolbarPinned={isToolbarPinned}
               onUpdatePage={handleUpdatePage}
               onDeletePage={handleDeletePage}
               onOpenAi={() => setIsFloatingAiOpen(true)}
@@ -674,6 +816,15 @@ export default function App() {
               onApplyTemplate={handleApplyTemplate}
               onExportData={handleExportData}
               onImportData={handleImportData}
+            />
+          )}
+          {activeRoute.type === "notepad" && (
+            <HandwritingNoteView
+              notes={handwritingNotes}
+              onSaveNote={handleSaveHandwritingNote}
+              onDeleteNote={handleDeleteHandwritingNote}
+              onExportToPage={handleExportHandwritingToPage}
+              onNotify={showToast}
             />
           )}
         </main>
