@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { IconDownload, IconEdit, IconPenTool, IconPlus, IconRotateCcw, IconTrash } from "./Icons";
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconDownload,
+  IconEdit,
+  IconPenTool,
+  IconPlus,
+  IconRotateCcw,
+  IconTrash
+} from "./Icons";
 
 const PEN_COLORS = [
   { id: "black", label: "검정", color: "#1d1d1f" },
@@ -46,6 +55,15 @@ export default function HandwritingNoteView({
   const [isEraser, setIsEraser] = useState(false);
   const [paperStyle, setPaperStyle] = useState(() => notes[0]?.paperStyle || "lined");
   const [penOnlyMode, setPenOnlyMode] = useState(false);
+  // 다중 페이지 상태: 기존 단일 dataUrl 노트도 1페이지 배열로 호환 처리한다.
+  const [pageImages, setPageImages] = useState(() => {
+    const first = notes[0];
+    if (Array.isArray(first?.pages) && first.pages.length > 0) return first.pages;
+    return [first?.dataUrl || ""];
+  });
+  const [currentPageIdx, setCurrentPageIdx] = useState(0);
+  const pageImagesRef = useRef(pageImages);
+  pageImagesRef.current = pageImages;
 
   // 고해상도 캔버스 초기화 및 선택된 노트 이미지 복원
   const initCanvasFromDataUrl = (dataUrl) => {
@@ -75,12 +93,64 @@ export default function HandwritingNoteView({
 
   useEffect(() => {
     const found = notes.find((n) => n.id === activeNoteId);
-    initCanvasFromDataUrl(found?.dataUrl || "");
+    const initialPages =
+      Array.isArray(found?.pages) && found.pages.length > 0
+        ? found.pages
+        : [found?.dataUrl || ""];
+    setPageImages(initialPages);
+    pageImagesRef.current = initialPages;
+    setCurrentPageIdx(0);
+    initCanvasFromDataUrl(initialPages[0] || "");
     if (found) {
       setTitle(found.title || "새 필기 메모");
       setPaperStyle(found.paperStyle || "lined");
     }
   }, [activeNoteId]);
+
+  // 페이지 전환·추가·저장 전에 현재 캔버스 내용을 해당 페이지 슬롯에 반영한다.
+  const commitCurrentCanvasToPages = () => {
+    const canvas = canvasRef.current;
+    const nextPages = [...pageImagesRef.current];
+    if (canvas) {
+      nextPages[currentPageIdx] = canvas.toDataURL("image/png");
+    }
+    setPageImages(nextPages);
+    pageImagesRef.current = nextPages;
+    return nextPages;
+  };
+
+  const handleGoToPage = (targetIdx) => {
+    const committed = commitCurrentCanvasToPages();
+    if (targetIdx < 0 || targetIdx >= committed.length || targetIdx === currentPageIdx) return;
+    setCurrentPageIdx(targetIdx);
+    initCanvasFromDataUrl(committed[targetIdx] || "");
+  };
+
+  const handleAddPage = () => {
+    const committed = commitCurrentCanvasToPages();
+    const nextPages = [...committed, ""];
+    const newIdx = nextPages.length - 1;
+    setPageImages(nextPages);
+    pageImagesRef.current = nextPages;
+    setCurrentPageIdx(newIdx);
+    initCanvasFromDataUrl("");
+    onNotify?.(`${nextPages.length}페이지를 추가했습니다.`);
+  };
+
+  const handleDeleteCurrentPage = () => {
+    const committed = commitCurrentCanvasToPages();
+    if (committed.length <= 1) {
+      onNotify?.("최소 1페이지는 유지되어야 합니다.");
+      return;
+    }
+    const nextPages = committed.filter((_, idx) => idx !== currentPageIdx);
+    const nextIdx = Math.min(currentPageIdx, nextPages.length - 1);
+    setPageImages(nextPages);
+    pageImagesRef.current = nextPages;
+    setCurrentPageIdx(nextIdx);
+    initCanvasFromDataUrl(nextPages[nextIdx] || "");
+    onNotify?.(`${currentPageIdx + 1}페이지를 삭제했습니다.`);
+  };
 
   const pushUndoSnapshot = () => {
     const canvas = canvasRef.current;
@@ -198,7 +268,7 @@ export default function HandwritingNoteView({
     }
   };
 
-  // 투명 캔버스와 흰색(줄노트/모눈) 배경을 합성해 깔끔한 PNG DataURL을 만든다.
+  // 투명 캔버스와 흰색 배경을 합성해 깔끔한 PNG DataURL을 만든다.
   const exportCompositeDataUrl = () => {
     const canvas = canvasRef.current;
     if (!canvas) return "";
@@ -212,22 +282,59 @@ export default function HandwritingNoteView({
     return out.toDataURL("image/png");
   };
 
-  const handleSave = () => {
+  // 전체 페이지를 흰색 배경과 합성해 Notion 페이지 내보내기용 이미지 배열을 만든다.
+  const exportAllCompositePages = async () => {
+    const committed = commitCurrentCanvasToPages();
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const dataUrl = canvas.toDataURL("image/png");
+    const w = canvas?.width || 800;
+    const h = canvas?.height || 600;
+
+    const results = await Promise.all(
+      committed.map(
+        (rawUrl) =>
+          new Promise((resolve) => {
+            const out = document.createElement("canvas");
+            out.width = w;
+            out.height = h;
+            const ctx = out.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, w, h);
+            if (!rawUrl) {
+              resolve(out.toDataURL("image/png"));
+              return;
+            }
+            const img = new Image();
+            img.onload = () => {
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(out.toDataURL("image/png"));
+            };
+            img.onerror = () => resolve(out.toDataURL("image/png"));
+            img.src = rawUrl;
+          })
+      )
+    );
+    return results;
+  };
+
+  const handleSave = () => {
+    const committed = commitCurrentCanvasToPages();
     const savedId = onSaveNote({
       id: activeNoteId,
       title: title.trim() || "새 필기 메모",
       paperStyle,
-      dataUrl
+      pages: committed,
+      dataUrl: committed[0] || ""
     });
     if (savedId) setActiveNoteId(savedId);
+    onNotify?.(`필기 메모(${committed.length}페이지)를 저장했습니다.`);
   };
 
   const handleNewNote = () => {
     setActiveNoteId(null);
     setTitle("새 필기 메모");
+    setPageImages([""]);
+    pageImagesRef.current = [""];
+    setCurrentPageIdx(0);
     initCanvasFromDataUrl("");
   };
 
@@ -258,12 +365,12 @@ export default function HandwritingNoteView({
             aria-label="필기 메모 제목"
           />
         </div>
-        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-          <button type="button" className="btn-ghost" onClick={handleNewNote}>
-            <IconPlus width={15} height={15} />
+        <div className="hw-header-actions">
+          <button type="button" className="btn-ghost hw-compact-btn" onClick={handleNewNote}>
+            <IconPlus width={14} height={14} />
             <span>새 메모</span>
           </button>
-          <button type="button" className="btn-primary" onClick={handleSave}>
+          <button type="button" className="btn-primary hw-compact-btn" onClick={handleSave}>
             <span>필기 저장</span>
           </button>
         </div>
@@ -347,15 +454,72 @@ export default function HandwritingNoteView({
           <button
             type="button"
             className="format-btn"
-            onClick={() => {
-              const composite = exportCompositeDataUrl();
-              if (composite) onExportToPage?.(title.trim() || "필기 메모", composite);
+            onClick={async () => {
+              try {
+                const pagesUrls = await exportAllCompositePages();
+                if (pagesUrls.length > 0) {
+                  onExportToPage?.(title.trim() || "필기 메모", pagesUrls);
+                }
+              } catch (err) {
+                console.error("페이지 내보내기 실패:", err);
+                onNotify?.("페이지 내보내기 중 오류가 발생했습니다.");
+              }
             }}
             title="Notion 페이지로 저장"
           >
             <IconEdit width={15} height={15} />
             <span style={{ marginLeft: "4px" }}>페이지화</span>
           </button>
+        </div>
+      </div>
+
+      {/* 다중 페이지 이동 및 추가 바 (1페이지 / 2페이지 ...) */}
+      <div className="hw-page-bar" role="navigation" aria-label="필기 페이지 이동">
+        <div className="hw-page-nav-group">
+          <button
+            type="button"
+            className="hw-page-btn"
+            onClick={() => handleGoToPage(currentPageIdx - 1)}
+            disabled={currentPageIdx === 0}
+            aria-label="이전 페이지"
+          >
+            <IconChevronLeft width={16} height={16} />
+            <span>이전</span>
+          </button>
+          <span className="hw-page-indicator" aria-live="polite">
+            {currentPageIdx + 1} / {pageImages.length} 페이지
+          </span>
+          <button
+            type="button"
+            className="hw-page-btn"
+            onClick={() => handleGoToPage(currentPageIdx + 1)}
+            disabled={currentPageIdx >= pageImages.length - 1}
+            aria-label="다음 페이지"
+          >
+            <span>다음</span>
+            <IconChevronRight width={16} height={16} />
+          </button>
+        </div>
+        <div className="hw-page-nav-group">
+          <button
+            type="button"
+            className="hw-page-btn hw-page-add-btn"
+            onClick={handleAddPage}
+          >
+            <IconPlus width={15} height={15} />
+            <span>페이지 추가</span>
+          </button>
+          {pageImages.length > 1 && (
+            <button
+              type="button"
+              className="hw-page-btn hw-page-del-btn"
+              onClick={handleDeleteCurrentPage}
+              title="현재 페이지 삭제"
+              aria-label="현재 페이지 삭제"
+            >
+              <IconTrash width={14} height={14} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -414,7 +578,7 @@ export default function HandwritingNoteView({
                   />
                 )}
                 <div style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>
-                  최초: {n.createdAt} · 수정: {n.updatedAt}
+                  총 {Array.isArray(n.pages) && n.pages.length > 0 ? n.pages.length : 1}페이지 · 수정: {n.updatedAt}
                 </div>
               </div>
             ))}

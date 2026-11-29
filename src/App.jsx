@@ -539,15 +539,18 @@ export default function App() {
     }
   };
 
-  const handleSaveHandwritingNote = ({ id, title, paperStyle, dataUrl }) => {
+  const handleSaveHandwritingNote = ({ id, title, paperStyle, pages: notePages, dataUrl }) => {
     const nowStr = formatNowDateTime();
     const noteId = id || `hw_${Date.now()}`;
+    const normalizedPages =
+      Array.isArray(notePages) && notePages.length > 0 ? notePages : [dataUrl || ""];
+    const thumbUrl = dataUrl || normalizedPages[0] || "";
     setHandwritingNotes((prev) => {
       const exists = prev.some((n) => n.id === noteId);
       if (exists) {
         return prev.map((n) =>
           n.id === noteId
-            ? { ...n, title, paperStyle, dataUrl, updatedAt: nowStr }
+            ? { ...n, title, paperStyle, pages: normalizedPages, dataUrl: thumbUrl, updatedAt: nowStr }
             : n
         );
       }
@@ -556,7 +559,8 @@ export default function App() {
           id: noteId,
           title,
           paperStyle,
-          dataUrl,
+          pages: normalizedPages,
+          dataUrl: thumbUrl,
           createdAt: nowStr,
           updatedAt: nowStr
         },
@@ -571,9 +575,24 @@ export default function App() {
     showToast("필기 노트를 삭제했습니다.");
   };
 
-  const handleExportHandwritingToPage = (title, compositeDataUrl) => {
+  const handleExportHandwritingToPage = (title, compositeInput) => {
     const nowStr = formatNowDateTime();
     const safeTitle = (title || "필기 메모").replace(/</g, "&lt;");
+    const imageList = Array.isArray(compositeInput)
+      ? compositeInput.filter(Boolean)
+      : [compositeInput].filter(Boolean);
+    const blocks = [
+      {
+        id: `hw_title_${Date.now()}`,
+        type: "paragraph",
+        html: `<p><strong>${safeTitle}</strong> (총 ${imageList.length}페이지)</p>`
+      },
+      ...imageList.map((src, idx) => ({
+        id: `hw_blk_${Date.now()}_${idx}`,
+        type: "paragraph",
+        html: `<p style="font-size:12px;color:#6e6e73;margin-bottom:4px;">${idx + 1}페이지</p><p><img src="${src}" alt="${safeTitle} ${idx + 1}페이지" style="max-width:100%;border-radius:8px;border:1px solid rgba(0,0,0,0.08);" /></p>`
+      }))
+    ];
     const newPage = {
       id: `pg_${Date.now()}`,
       space: "Private",
@@ -584,17 +603,11 @@ export default function App() {
       createdAt: nowStr,
       updatedAt: nowStr,
       comments: [],
-      blocks: [
-        {
-          id: `hw_blk_${Date.now()}`,
-          type: "paragraph",
-          html: `<p><strong>${safeTitle}</strong></p><p><img src="${compositeDataUrl}" alt="${safeTitle}" style="max-width:100%;border-radius:8px;border:1px solid rgba(0,0,0,0.08);" /></p>`
-        }
-      ]
+      blocks
     };
     setPages((prev) => [newPage, ...prev]);
     handleNavigate({ type: "page", id: newPage.id });
-    showToast("필기 노트를 새 페이지로 내보냈습니다.");
+    showToast(`필기 노트(${imageList.length}페이지)를 새 페이지로 내보냈습니다.`);
   };
 
   const handleSidebarToggle = () => {

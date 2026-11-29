@@ -3029,3 +3029,101 @@ html.dark .layout-icon-item.selected {
     max-width: 360px;
   }
 }
+
+/* 다중 페이지 이동 및 추가 바 */
+.hw-page-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+}
+
+.hw-page-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-page-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hw-page-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.hw-page-add-btn {
+  color: var(--accent-blue);
+  border-color: rgba(0, 113, 227, 0.35);
+  background: rgba(0, 113, 227, 0.06);
+}
+
+.hw-page-del-btn {
+  color: #d92d20;
+  min-width: 44px;
+  padding: 0 10px;
+}
+
+.hw-page-indicator {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+/* 모바일에서 필기 저장 버튼·저장 카드·페이지 바 슬림화 */
+.hw-header-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 639px) {
+  .hw-compact-btn {
+    min-height: 36px;
+    padding: 0 11px;
+    font-size: 13px;
+    border-radius: 8px;
+  }
+  .hw-page-bar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .hw-page-btn {
+    min-height: 36px;
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+  .hw-page-del-btn {
+    min-width: 36px;
+    padding: 0 8px;
+  }
+  .hw-note-card {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .hw-note-thumb {
+    height: 72px;
+  }
+}
