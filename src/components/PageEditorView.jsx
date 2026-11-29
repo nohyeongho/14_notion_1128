@@ -94,7 +94,7 @@ const NOTION_BG_COLORS = [
   { id: "red", label: "빨간색 배경", color: "#fdebec", swatch: "#fdebec", border: "rgba(212,76,71,0.22)" }
 ];
 
-const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32];
+const FONT_SIZES = [7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32];
 
 // [설계 의도]
 // 외부 웹페이지나 AI 응답을 복사해 붙여넣을 때 굵기·목록·코드·형광펜 서식은 유지하되,
@@ -1044,7 +1044,7 @@ export default function PageEditorView({
             </select>
           </div>
 
-          {/* 첨부1 스타일: 표 셀 안에 커서가 있을 때 나타나는 표 편집 도구 리본 */}
+          {/* 첨부1 스타일: 표 셀 안에 커서가 있을 때 나타나는 표 편집 도구 리본 (아이콘 + 라벨) */}
           {isInTable && (
             <div
               className="table-edit-toolbar"
@@ -1053,35 +1053,121 @@ export default function PageEditorView({
               onMouseDown={(e) => e.preventDefault()}
             >
               <div className="table-tool-group" title="선택">
-                <button type="button" className="table-tool-btn" onClick={selectWholeTable}>표 선택</button>
-                <button type="button" className="table-tool-btn" onClick={selectColumn}>열 선택</button>
-                <button type="button" className="table-tool-btn" onClick={selectRow}>행 선택</button>
-                <button type="button" className="table-tool-btn" onClick={selectCell}>셀 선택</button>
+                <button type="button" className="table-tool-btn" onClick={selectWholeTable}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="1.5" fill="#5b9bd5" fillOpacity="0.28" />
+                    <path d="M3 9h18M3 15h18M9 4v16M15 4v16" />
+                  </svg>
+                  <span>표 선택</span>
+                </button>
+                <button type="button" className="table-tool-btn" onClick={selectColumn}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="9" y="4" width="6" height="16" fill="#5b9bd5" fillOpacity="0.45" stroke="none" />
+                    <rect x="3" y="4" width="18" height="16" rx="1.5" />
+                    <path d="M3 9h18M3 15h18M9 4v16M15 4v16" />
+                  </svg>
+                  <span>열 선택</span>
+                </button>
+                <button type="button" className="table-tool-btn" onClick={selectRow}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="9" width="18" height="6" fill="#5b9bd5" fillOpacity="0.45" stroke="none" />
+                    <rect x="3" y="4" width="18" height="16" rx="1.5" />
+                    <path d="M3 9h18M3 15h18M9 4v16M15 4v16" />
+                  </svg>
+                  <span>행 선택</span>
+                </button>
+                <button type="button" className="table-tool-btn" onClick={selectCell}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="9" width="6" height="6" fill="#5b9bd5" fillOpacity="0.55" stroke="none" />
+                    <rect x="3" y="4" width="18" height="16" rx="1.5" />
+                    <path d="M3 9h18M3 15h18M9 4v16M15 4v16" />
+                  </svg>
+                  <span>셀 선택</span>
+                </button>
               </div>
               <div className="table-tool-group" title="삭제">
-                <button type="button" className="table-tool-btn danger" onClick={deleteTable}>표 삭제</button>
-                <button type="button" className="table-tool-btn danger" onClick={deleteColumn}>열 삭제</button>
-                <button type="button" className="table-tool-btn danger" onClick={deleteRow}>행 삭제</button>
+                <button type="button" className="table-tool-btn danger" onClick={deleteTable}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="4" width="15" height="14" rx="1.5" stroke="#666" />
+                    <path d="M3 9h15M8 4v14M13 4v14" stroke="#666" />
+                    <path d="m16 14 5 5m0-5-5 5" stroke="#d92d20" strokeWidth="2" />
+                  </svg>
+                  <span>표 삭제</span>
+                </button>
+                <button type="button" className="table-tool-btn danger" onClick={deleteColumn}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="9" y="4" width="6" height="14" fill="#5b9bd5" fillOpacity="0.35" stroke="#666" />
+                    <path d="m15 14 5 5m0-5-5 5" stroke="#d92d20" strokeWidth="2" />
+                  </svg>
+                  <span>열 삭제</span>
+                </button>
+                <button type="button" className="table-tool-btn danger" onClick={deleteRow}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="9" width="15" height="6" fill="#5b9bd5" fillOpacity="0.35" stroke="#666" />
+                    <path d="m16 14 5 5m0-5-5 5" stroke="#d92d20" strokeWidth="2" />
+                  </svg>
+                  <span>행 삭제</span>
+                </button>
               </div>
               <div className="table-tool-group" title="삽입">
-                <button type="button" className="table-tool-btn" onClick={() => insertRowAt(-1)}>위에 행 삽입</button>
-                <button type="button" className="table-tool-btn" onClick={() => insertRowAt(1)}>아래 행 삽입</button>
-                <button type="button" className="table-tool-btn" onClick={() => insertColAt(-1)}>왼쪽 열 삽입</button>
-                <button type="button" className="table-tool-btn" onClick={() => insertColAt(1)}>오른쪽 열 삽입</button>
+                <button type="button" className="table-tool-btn" onClick={() => insertRowAt(-1)}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="10" width="18" height="9" rx="1.5" />
+                    <path d="M3 14h18M9 10v9M15 10v9" />
+                    <path d="M12 8V3m-3 3 3-3 3 3" stroke="#0071e3" strokeWidth="1.8" />
+                  </svg>
+                  <span>위에 행 삽입</span>
+                </button>
+                <button type="button" className="table-tool-btn" onClick={() => insertRowAt(1)}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="9" rx="1.5" />
+                    <path d="M3 9h18M9 5v9M15 5v9" />
+                    <path d="M12 16v5m-3-3 3 3 3-3" stroke="#0071e3" strokeWidth="1.8" />
+                  </svg>
+                  <span>아래 행 삽입</span>
+                </button>
+                <button type="button" className="table-tool-btn" onClick={() => insertColAt(-1)}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="10" y="4" width="11" height="16" rx="1.5" />
+                    <path d="M10 9h11M10 15h11M15 4v16" />
+                    <path d="M8 12H3m3-3-3 3 3 3" stroke="#0071e3" strokeWidth="1.8" />
+                  </svg>
+                  <span>왼쪽 열 삽입</span>
+                </button>
+                <button type="button" className="table-tool-btn" onClick={() => insertColAt(1)}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="4" width="11" height="16" rx="1.5" />
+                    <path d="M3 9h11M3 15h11M8 4v16" />
+                    <path d="M16 12h5m-3-3 3 3-3 3" stroke="#0071e3" strokeWidth="1.8" />
+                  </svg>
+                  <span>오른쪽 열 삽입</span>
+                </button>
               </div>
               <div className="table-tool-group" style={{ position: "relative" }} title="서식">
-                <button type="button" className="table-tool-btn" onClick={toggleTableBorders}>테두리 숨기기</button>
+                <button type="button" className="table-tool-btn" onClick={toggleTableBorders}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.5 2.5" aria-hidden="true">
+                    <rect x="4" y="4" width="16" height="16" rx="1" />
+                    <path d="M4 12h16M12 4v16" />
+                  </svg>
+                  <span>테두리 숨기기</span>
+                </button>
                 <button
                   type="button"
                   className="table-tool-btn"
                   onClick={() => setShowCellShading((v) => !v)}
                 >
-                  음영 ▾
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z" />
+                    <path d="m5 2 5 5" />
+                    <path d="M2 13h15" />
+                    <path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z" fill="#0071e3" stroke="#0071e3" />
+                  </svg>
+                  <span>음영 ▾</span>
                 </button>
                 {showCellShading && (
                   <div
                     className="color-popover"
-                    style={{ top: "36px", left: "auto", right: 0, width: "212px" }}
+                    style={{ top: "52px", left: "auto", right: 0, width: "212px" }}
                   >
                     <div className="color-section-title">셀 음영 색상</div>
                     <div className="color-swatch-grid">
@@ -1100,13 +1186,39 @@ export default function PageEditorView({
                 )}
               </div>
               <div className="table-tool-group" title="맞춤">
-                <button type="button" className="table-tool-btn" onClick={() => alignCellText("left")}>왼쪽 맞춤</button>
-                <button type="button" className="table-tool-btn" onClick={() => alignCellText("center")}>가운데 맞춤</button>
-                <button type="button" className="table-tool-btn" onClick={() => alignCellText("right")}>오른쪽 맞춤</button>
+                <button type="button" className="table-tool-btn" onClick={() => alignCellText("left")}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M4 6h16M4 10h10M4 14h16M4 18h10" />
+                  </svg>
+                  <span>왼쪽 맞춤</span>
+                </button>
+                <button type="button" className="table-tool-btn" onClick={() => alignCellText("center")}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M4 6h16M7 10h10M4 14h16M7 18h10" />
+                  </svg>
+                  <span>가운데 맞춤</span>
+                </button>
+                <button type="button" className="table-tool-btn" onClick={() => alignCellText("right")}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M4 6h16M10 10h10M4 14h16M10 18h10" />
+                  </svg>
+                  <span>오른쪽 맞춤</span>
+                </button>
               </div>
               <div className="table-tool-group" title="데이터 및 변환">
-                <button type="button" className="table-tool-btn" onClick={sortTableByColumn}>정렬 ⇅</button>
-                <button type="button" className="table-tool-btn" onClick={exportTableToCsv}>Excel(CSV) 변환</button>
+                <button type="button" className="table-tool-btn" onClick={sortTableByColumn}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="m7 4-3 3m3-3 3 3M7 4v16M17 20l-3-3m3 3 3-3M17 20V4" />
+                  </svg>
+                  <span>정렬</span>
+                </button>
+                <button type="button" className="table-tool-btn" onClick={exportTableToCsv}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#248a3d" strokeWidth="1.6" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2" fill="#248a3d" fillOpacity="0.14" />
+                    <path d="M3 10h18M9 4v16M15 4v16" />
+                  </svg>
+                  <span>Excel(CSV)</span>
+                </button>
               </div>
             </div>
           )}
