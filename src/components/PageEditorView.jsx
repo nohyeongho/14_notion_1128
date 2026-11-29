@@ -111,6 +111,14 @@ function sanitizeRichHtml(rawHtml) {
       }
     });
   });
+  // 안전한 외부 링크는 새 탭에서 열리도록 속성 보강
+  doc.querySelectorAll("a[href]").forEach((a) => {
+    const href = (a.getAttribute("href") || "").trim();
+    if (/^(https?:|mailto:)/i.test(href)) {
+      a.setAttribute("target", "_blank");
+      a.setAttribute("rel", "noopener noreferrer");
+    }
+  });
   return doc.body.innerHTML;
 }
 
@@ -186,6 +194,11 @@ export default function PageEditorView({
   const [activeBgColor, setActiveBgColor] = useState("default");
   const savedRangeRef = useRef(null);
   const selectionMenuRef = useRef(null);
+  // 본문 표(table) 편집 도구 상태
+  const activeTableCellRef = useRef(null);
+  const [isInTable, setIsInTable] = useState(false);
+  const [showCellShading, setShowCellShading] = useState(false);
+  const tableSortAscRef = useRef(true);
 
   // 바깥 영역 클릭 시 플로팅 편집 도구 닫기
   useEffect(() => {
@@ -225,6 +238,9 @@ export default function PageEditorView({
     setShowDbToolbarControls(false);
     setDbSearchQuery("");
     setDbSortBy("default");
+    setIsInTable(false);
+    setShowCellShading(false);
+    activeTableCellRef.current = null;
   }, [page?.id]);
 
   useEffect(() => {
@@ -312,6 +328,10 @@ export default function PageEditorView({
     document.execCommand("insertHTML", false, tableHtml);
     setShowSlashMenu(false);
     syncEditorContent();
+    setTimeout(() => {
+      const firstTh = editorRef.current?.querySelector("table th");
+      if (firstTh) updateActiveTableCell(firstTh);
+    }, 0);
     onNotify("표를 삽입했습니다. 테두리를 드래그해 가로·세로 크기를 조절할 수 있습니다.");
   };
 
@@ -374,6 +394,274 @@ export default function PageEditorView({
 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+  };
+
+  // 현재 커서/클릭 위치가 본문 표 셀 안인지 확인해 표 편집 리본을 표시한다.
+  const updateActiveTableCell = (targetEl = null) => {
+    let node = targetEl;
+    if (!node) {
+      const sel = window.getSelection();
+      node = sel && sel.rangeCount > 0 ? sel.anchorNode : null;
+    }
+    const el = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    const cell = el?.closest?.("th, td");
+    if (cell && editorRef.current?.contains(cell)) {
+      const table = cell.closest("table");
+      const row = cell.closest("tr");
+      activeTableCellRef.current = { cell, row, table, colIndex: cell.cellIndex };
+      setIsInTable(true);
+    } else {
+      activeTableCellRef.current = null;
+      setIsInTable(false);
+      setShowCellShading(false);
+    }
+  };
+
+  // contentEditable 내부 하이퍼링크 클릭 시 새 탭으로 열고, 표 셀 위치를 갱신한다.
+  const handleEditorClick = (e) => {
+    const link = e.target.closest?.("a");
+    if (link && editorRef.current?.contains(link)) {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) {
+        const href = (link.getAttribute("href") || "").trim();
+        if (href && !href.toLowerCase().startsWith("javascript:")) {
+          e.preventDefault();
+          const finalUrl = /^(https?:|mailto:|\/)/i.test(href) ? href : `https://${href}`;
+          window.open(finalUrl, "_blank", "noopener,noreferrer");
+          return;
+        }
+      }
+    }
+    updateActiveTableCell(e.target);
+  };
+
+  // 일반 URL 텍스트나 외부 표/링크를 붙여넣을 때 클릭 가능한 하이퍼링크로 자동 변환한다.
+  const handleEditorPaste = (e) => {
+    const htmlData = e.clipboardData?.getData("text/html") || "";
+    const textData = e.clipboardData?.getData("text/plain") || "";
+    if (!htmlData && /^https?:\/\/\S+$/i.test(textData.trim())) {
+      e.preventDefault();
+      const url = textData.trim();
+      const safe = url.replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      document.execCommand(
+        "insertHTML",
+        false,
+        `<a href="${safe}" target="_blank" rel="noopener noreferrer">${safe}</a>`
+      );
+      syncEditorContent();
+      return;
+    }
+    setTimeout(() => {
+      if (!editorRef.current) return;
+      // htmlContent 내 텍스트 노드 중 URL 패턴이 있고 아직 <a>로 안 감싸진 경우 링크화
+      const walker = document.createTreeWalker(editorRef.current, NodeFilter.SHOW_TEXT);
+      const textNodes = [];
+      let cur;
+      while ((cur = walker.nextNode())) {
+        if (cur.parentElement?.closest("a, code, pre")) continue;
+        if (/https?:\/\/[^\s<]+/i.test(cur.textContent || "")) {
+          textNodes.push(cur);
+        }
+      }
+      if (textNodes.length > 0) {
+        textNodes.forEach((tn) => {
+          const span = document.createElement("span");
+          const escaped = (tn.textContent || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+          span.innerHTML = escaped.replace(
+            /(https?:\/\/[^\s<]+)/gi,
+            '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
+          );
+          tn.replaceWith(...span.childNodes);
+        });
+      }
+      syncEditorContent();
+    }, 0);
+  };
+
+  // ── 첨부1 스타일 표 편집 도구 동작 ──
+  const getTableCtx = () => {
+    const ctx = activeTableCellRef.current;
+    if (!ctx || !ctx.table || !editorRef.current?.contains(ctx.table)) return null;
+    return ctx;
+  };
+
+  const selectRangeNode = (node) => {
+    if (!node) return;
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  };
+
+  const selectWholeTable = () => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNode(ctx.table);
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  };
+
+  const selectRow = () => {
+    const ctx = getTableCtx();
+    if (ctx?.row) selectRangeNode(ctx.row);
+  };
+
+  const selectCell = () => {
+    const ctx = getTableCtx();
+    if (ctx?.cell) selectRangeNode(ctx.cell);
+  };
+
+  const selectColumn = () => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    ctx.table.querySelectorAll("tr").forEach((tr) => {
+      const c = tr.cells[ctx.colIndex];
+      if (c) {
+        const r = document.createRange();
+        r.selectNodeContents(c);
+        sel?.addRange(r);
+      }
+    });
+  };
+
+  const deleteTable = () => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    ctx.table.remove();
+    activeTableCellRef.current = null;
+    setIsInTable(false);
+    syncEditorContent();
+    onNotify("표를 삭제했습니다.");
+  };
+
+  const deleteRow = () => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    if (ctx.table.rows.length <= 1) {
+      deleteTable();
+      return;
+    }
+    ctx.row.remove();
+    activeTableCellRef.current = null;
+    setIsInTable(false);
+    syncEditorContent();
+  };
+
+  const deleteColumn = () => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    const colCount = ctx.row.cells.length;
+    if (colCount <= 1) {
+      deleteTable();
+      return;
+    }
+    ctx.table.querySelectorAll("tr").forEach((tr) => {
+      if (tr.cells[ctx.colIndex]) tr.deleteCell(ctx.colIndex);
+    });
+    activeTableCellRef.current = null;
+    setIsInTable(false);
+    syncEditorContent();
+  };
+
+  const insertRowAt = (offset) => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    const tr = document.createElement("tr");
+    tr.style.height = "38px";
+    const colCount = ctx.row.cells.length;
+    for (let i = 0; i < colCount; i++) {
+      const td = document.createElement("td");
+      const w = ctx.row.cells[i]?.style.width || "180px";
+      td.style.width = w;
+      td.innerHTML = "<br>";
+      tr.appendChild(td);
+    }
+    if (offset < 0) ctx.row.parentNode.insertBefore(tr, ctx.row);
+    else ctx.row.parentNode.insertBefore(tr, ctx.row.nextSibling);
+    syncEditorContent();
+  };
+
+  const insertColAt = (offset) => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    const insertIdx = offset < 0 ? ctx.colIndex : ctx.colIndex + 1;
+    ctx.table.querySelectorAll("tr").forEach((tr, rowIdx) => {
+      const isHeader = tr.parentElement?.tagName === "THEAD" || (rowIdx === 0 && tr.cells[0]?.tagName === "TH");
+      const newCell = document.createElement(isHeader ? "th" : "td");
+      newCell.style.width = "160px";
+      newCell.innerHTML = isHeader ? "새 열" : "<br>";
+      const refCell = tr.cells[insertIdx] || null;
+      tr.insertBefore(newCell, refCell);
+    });
+    syncEditorContent();
+  };
+
+  const toggleTableBorders = () => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    ctx.table.classList.toggle("no-borders");
+    syncEditorContent();
+    onNotify(ctx.table.classList.contains("no-borders") ? "표 테두리를 숨겼습니다." : "표 테두리를 표시합니다.");
+  };
+
+  const applyCellShading = (bg) => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    ctx.cell.style.backgroundColor = bg;
+    setShowCellShading(false);
+    syncEditorContent();
+  };
+
+  const alignCellText = (align) => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    ctx.cell.style.textAlign = align;
+    syncEditorContent();
+  };
+
+  const sortTableByColumn = () => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    const tbody = ctx.table.querySelector("tbody") || ctx.table;
+    const allTrs = Array.from(tbody.querySelectorAll("tr"));
+    const hasThead = Boolean(ctx.table.querySelector("thead"));
+    const dataRows = hasThead ? allTrs : allTrs.slice(1);
+    const asc = tableSortAscRef.current;
+    tableSortAscRef.current = !asc;
+    dataRows.sort((a, b) => {
+      const ta = (a.cells[ctx.colIndex]?.innerText || "").trim();
+      const tb = (b.cells[ctx.colIndex]?.innerText || "").trim();
+      return asc ? ta.localeCompare(tb, "ko") : tb.localeCompare(ta, "ko");
+    });
+    dataRows.forEach((tr) => tbody.appendChild(tr));
+    syncEditorContent();
+    onNotify(asc ? "현재 열 기준 오름차순 정렬했습니다." : "현재 열 기준 내림차순 정렬했습니다.");
+  };
+
+  const exportTableToCsv = () => {
+    const ctx = getTableCtx();
+    if (!ctx) return;
+    const csvLines = Array.from(ctx.table.querySelectorAll("tr")).map((tr) =>
+      Array.from(tr.cells)
+        .map((c) => `"${(c.innerText || "").replace(/\r?\n/g, " ").replace(/"/g, '""')}"`)
+        .join(",")
+    );
+    const blob = new Blob(["\uFEFF" + csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(page.title || "table").trim() || "table"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify("Excel(CSV) 파일로 내보냈습니다.");
   };
 
   // 마우스 드래그/키보드 선택이 끝났을 때 선택 영역 아래에 Notion 편집 도구를 띄운다.
@@ -756,6 +1044,73 @@ export default function PageEditorView({
             </select>
           </div>
 
+          {/* 첨부1 스타일: 표 셀 안에 커서가 있을 때 나타나는 표 편집 도구 리본 */}
+          {isInTable && (
+            <div
+              className="table-edit-toolbar"
+              role="toolbar"
+              aria-label="표 편집 도구"
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <div className="table-tool-group" title="선택">
+                <button type="button" className="table-tool-btn" onClick={selectWholeTable}>표 선택</button>
+                <button type="button" className="table-tool-btn" onClick={selectColumn}>열 선택</button>
+                <button type="button" className="table-tool-btn" onClick={selectRow}>행 선택</button>
+                <button type="button" className="table-tool-btn" onClick={selectCell}>셀 선택</button>
+              </div>
+              <div className="table-tool-group" title="삭제">
+                <button type="button" className="table-tool-btn danger" onClick={deleteTable}>표 삭제</button>
+                <button type="button" className="table-tool-btn danger" onClick={deleteColumn}>열 삭제</button>
+                <button type="button" className="table-tool-btn danger" onClick={deleteRow}>행 삭제</button>
+              </div>
+              <div className="table-tool-group" title="삽입">
+                <button type="button" className="table-tool-btn" onClick={() => insertRowAt(-1)}>위에 행 삽입</button>
+                <button type="button" className="table-tool-btn" onClick={() => insertRowAt(1)}>아래 행 삽입</button>
+                <button type="button" className="table-tool-btn" onClick={() => insertColAt(-1)}>왼쪽 열 삽입</button>
+                <button type="button" className="table-tool-btn" onClick={() => insertColAt(1)}>오른쪽 열 삽입</button>
+              </div>
+              <div className="table-tool-group" style={{ position: "relative" }} title="서식">
+                <button type="button" className="table-tool-btn" onClick={toggleTableBorders}>테두리 숨기기</button>
+                <button
+                  type="button"
+                  className="table-tool-btn"
+                  onClick={() => setShowCellShading((v) => !v)}
+                >
+                  음영 ▾
+                </button>
+                {showCellShading && (
+                  <div
+                    className="color-popover"
+                    style={{ top: "36px", left: "auto", right: 0, width: "212px" }}
+                  >
+                    <div className="color-section-title">셀 음영 색상</div>
+                    <div className="color-swatch-grid">
+                      {NOTION_BG_COLORS.map((bc) => (
+                        <button
+                          key={bc.id}
+                          type="button"
+                          className="color-swatch-btn"
+                          title={bc.label}
+                          style={{ background: bc.swatch, borderColor: bc.border }}
+                          onClick={() => applyCellShading(bc.color)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="table-tool-group" title="맞춤">
+                <button type="button" className="table-tool-btn" onClick={() => alignCellText("left")}>왼쪽 맞춤</button>
+                <button type="button" className="table-tool-btn" onClick={() => alignCellText("center")}>가운데 맞춤</button>
+                <button type="button" className="table-tool-btn" onClick={() => alignCellText("right")}>오른쪽 맞춤</button>
+              </div>
+              <div className="table-tool-group" title="데이터 및 변환">
+                <button type="button" className="table-tool-btn" onClick={sortTableByColumn}>정렬 ⇅</button>
+                <button type="button" className="table-tool-btn" onClick={exportTableToCsv}>Excel(CSV) 변환</button>
+              </div>
+            </div>
+          )}
+
           {/* 순수 노션 스타일 백지 메모장 에디터 */}
           <div style={{ position: "relative" }}>
             <div
@@ -770,10 +1125,18 @@ export default function PageEditorView({
               data-placeholder="메모장처럼 자유롭게 적거나 서식 있는 글을 붙여넣으세요. ( / 로 서식 메뉴)"
               onInput={handleEditorInput}
               onBlur={syncEditorContent}
+              onClick={handleEditorClick}
+              onPaste={handleEditorPaste}
               onMouseMove={handleEditorMouseMove}
               onMouseDown={handleEditorMouseDown}
-              onMouseUp={handleEditorSelectionCheck}
-              onKeyUp={handleEditorSelectionCheck}
+              onMouseUp={(e) => {
+                handleEditorSelectionCheck();
+                updateActiveTableCell(e.target);
+              }}
+              onKeyUp={() => {
+                handleEditorSelectionCheck();
+                updateActiveTableCell();
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   if (showSlashMenu) setShowSlashMenu(false);

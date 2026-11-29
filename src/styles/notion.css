@@ -1155,6 +1155,18 @@ textarea:focus-visible,
   margin: 20px 0;
 }
 
+/* 본문 내 하이퍼링크: 긴 URL도 표 셀 안에서 줄바꿈되고 클릭 가능하게 표시 */
+.notion-rich-editor a {
+  color: var(--accent-blue);
+  text-decoration: underline;
+  cursor: pointer;
+  word-break: break-all;
+}
+
+.notion-rich-editor a:hover {
+  opacity: 0.82;
+}
+
 /* 본문 내 삽입된 표 스타일 (가로·세로 크기 조절 지원) */
 .notion-rich-editor table {
   width: auto;
@@ -1181,6 +1193,63 @@ textarea:focus-visible,
 .notion-rich-editor th {
   background: var(--bg-subtle);
   font-weight: 600;
+}
+
+.notion-rich-editor table.no-borders th,
+.notion-rich-editor table.no-borders td {
+  border-color: transparent;
+}
+
+/* 첨부1 스타일: 표 셀 클릭 시 나타나는 표 편집 도구 모음 */
+.table-edit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+.table-tool-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 8px;
+  border-right: 1px solid var(--border-primary);
+}
+
+.table-tool-group:last-child {
+  border-right: none;
+  padding-right: 0;
+}
+
+.table-tool-btn {
+  min-height: 30px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.table-tool-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.table-tool-btn.danger {
+  color: #d92d20;
+}
+
+.table-tool-btn.danger:hover {
+  background: rgba(217, 45, 32, 0.08);
 }
 
 /* 텍스트 드래그 시 나타나는 Notion 스타일 플로팅 편집 도구 */
