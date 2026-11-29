@@ -263,3 +263,65 @@ export const IconEye = (p) => (
     <circle cx="12" cy="12" r="2.5" />
   </svg>
 );
+
+// 차트 아이콘 (시계 모양 — Notion 스타일)
+export const IconChart = (p) => (
+  <svg {...baseProps} {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3.5 3.5" />
+  </svg>
+);
+
+// 피드 아이콘 (카드 스택 형태)
+export const IconFeed = (p) => (
+  <svg {...baseProps} {...p}>
+    <rect x="4" y="3" width="16" height="6" rx="1.5" />
+    <rect x="4" y="12" width="16" height="3" rx="1" />
+    <rect x="4" y="18" width="16" height="3" rx="1" />
+  </svg>
+);
+
+// 지도 아이콘
+export const IconMap = (p) => (
+  <svg {...baseProps} {...p}>
+    <path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4Z" />
+    <path d="M8 2v16M16 6v16" />
+  </svg>
+);
+
+// 필터 아이콘
+export const IconFilter = (p) => (
+  <svg {...baseProps} {...p}>
+    <path d="M22 3H2l8 9.46V19l4 2v-8.54Z" />
+  </svg>
+);
+
+// 정렬 아이콘
+export const IconSort = (p) => (
+  <svg {...baseProps} {...p}>
+    <path d="M11 5h10M11 9h7M11 13h4" />
+    <path d="m3 17 4 4 4-4M7 21V3" />
+  </svg>
+);
+
+// 번개 아이콘 (자동화)
+export const IconZap = (p) => (
+  <svg {...baseProps} {...p}>
+    <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" />
+  </svg>
+);
+
+// 링크 해제 아이콘
+export const IconUnlink = (p) => (
+  <svg {...baseProps} {...p}>
+    <path d="M15 7h2a5 5 0 0 1 0 10h-2M9 17H7a5 5 0 0 1 0-10h2" />
+  </svg>
+);
+
+// 레이아웃 아이콘 (그리드)
+export const IconLayout = (p) => (
+  <svg {...baseProps} {...p}>
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <path d="M3 9h18M9 21V9" />
+  </svg>
+);

@@ -365,3 +365,24 @@ export function generateLocalAiReply(prompt, tasks, pages) {
 
   return `'${prompt}'에 대해 현재 워크스페이스(${total}개 작업, ${pages.length}개 문서)를 기준으로 살펴보았습니다. 더 구체적인 작업 요약이나 일정 확인이 필요하면 "작업 현황 요약해줘"라고 물어보세요.`;
 }
+
+export function formatDateTime(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${y}-${m}-${d} ${hh}:${mm}`;
+}
+
+// 기존 페이지에 createdAt이 없거나 덮어써진 경우 pg_<타임스탬프> ID에서 최초 생성 시각을 복구한다.
+export function deriveCreatedAt(page) {
+  if (!page) return "";
+  if (typeof page.id === "string" && /^pg_\d{12,15}$/.test(page.id)) {
+    const ms = Number(page.id.slice(3));
+    if (!Number.isNaN(ms) && ms > 1500000000000) {
+      return formatDateTime(new Date(ms));
+    }
+  }
+  return page.createdAt || page.updatedAt || "기록 없음";
+}

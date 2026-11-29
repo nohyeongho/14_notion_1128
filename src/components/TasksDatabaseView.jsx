@@ -3,21 +3,29 @@ import { DEFAULT_PROJECTS } from "../data/initialData";
 import {
   IconBoard,
   IconCalendar,
+  IconChart,
   IconCheckSquare,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
   IconClose,
   IconEye,
+  IconFeed,
+  IconFilter,
   IconGallery,
   IconList,
   IconLock,
+  IconMap,
   IconPlus,
   IconShare,
   IconSliders,
+  IconSort,
   IconSparkles,
   IconTable,
-  IconTimeline
+  IconTimeline,
+  IconUnlink,
+  IconZap,
+  IconSearch
 } from "./Icons";
 
 function formatKoreanDate(isoDate) {
@@ -46,10 +54,26 @@ function PriorityBadge({ priority }) {
 const LAYOUT_LABELS = {
   table: "표",
   board: "보드",
-  list: "리스트",
   timeline: "타임라인",
   calendar: "캘린더",
-  gallery: "갤러리"
+  list: "리스트",
+  gallery: "갤러리",
+  chart: "차트",
+  feed: "피드",
+  map: "지도"
+};
+
+// 레이아웃별 아이콘 매핑 (아이콘 그리드에서 사용)
+const LAYOUT_ICONS = {
+  table: IconTable,
+  board: IconBoard,
+  timeline: IconTimeline,
+  calendar: IconCalendar,
+  list: IconList,
+  gallery: IconGallery,
+  chart: IconChart,
+  feed: IconFeed,
+  map: IconMap
 };
 
 /**
@@ -82,6 +106,15 @@ export function TasksDatabaseView({
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsSubmenu, setSettingsSubmenu] = useState("main"); // main | layout | props | group | color
+
+  // 페이지 아이콘 표시, 제목 줄바꿈 등 Notion 스타일 설정 토글
+  const [showPageIcon, setShowPageIcon] = useState(true);
+  const [wrapTitle, setWrapTitle] = useState(true);
+  const [calendarDateField, setCalendarDateField] = useState("날짜");
+  const [calendarUnit, setCalendarUnit] = useState("월");
+  const [showWeekends, setShowWeekends] = useState(true);
+  const [pageViewMode, setPageViewMode] = useState("중앙에서 보기");
+  const [showToolbarControls, setShowToolbarControls] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -156,7 +189,12 @@ export function TasksDatabaseView({
       <table className="notion-table">
         <thead>
           <tr>
-            <th className="col-title">작업 이름</th>
+            <th className="col-title">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <span style={{ fontFamily: "serif", fontSize: "14px", fontWeight: 400, color: "var(--text-muted)" }}>Aa</span>
+                <span>Name</span>
+              </span>
+            </th>
             {visibleProps.status && <th className="col-status">상태</th>}
             {visibleProps.assignee && <th className="col-assignee">담당자</th>}
             {visibleProps.dueDate && <th className="col-due">마감일</th>}
@@ -168,8 +206,7 @@ export function TasksDatabaseView({
             <th style={{ width: "110px" }}>
               <button
                 type="button"
-                className="add-row-btn"
-                style={{ minHeight: "34px", fontSize: "12.5px", padding: "0 6px" }}
+                className="add-prop-btn"
                 onClick={() => {
                   if (isLocked) {
                     onNotify?.("잠금 상태에서는 속성을 추가할 수 없습니다.");
@@ -188,7 +225,10 @@ export function TasksDatabaseView({
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={6} style={{ textAlign: "center", color: "var(--text-muted)", padding: "20px" }}>
+              <td
+                colSpan={2 + Object.values(visibleProps).filter(Boolean).length + customColumns.length}
+                style={{ textAlign: "center", color: "var(--text-muted)", padding: "20px" }}
+              >
                 조건에 맞는 작업이 없습니다.
               </td>
             </tr>
@@ -201,9 +241,10 @@ export function TasksDatabaseView({
                     <button
                       type="button"
                       className="task-title-btn"
+                      style={{ whiteSpace: wrapTitle ? "normal" : "nowrap" }}
                       onClick={() => onOpenModal({ task, readOnly: isLocked })}
                     >
-                      <span aria-hidden="true">📄</span>
+                      {showPageIcon && <span aria-hidden="true">📄</span>}
                       <span>{task.title}</span>
                     </button>
                   </td>
@@ -304,31 +345,117 @@ export function TasksDatabaseView({
         </div>
       </div>
 
+      {/* Notion 스타일 뷰 툴바: 현재 선택된 뷰 탭만 표시 */}
       <div className="view-toolbar">
         <div className="view-tabs" role="tablist" aria-label="데이터베이스 보기 방식">
-          {[
-            { id: "table", label: viewName || "표", icon: <IconTable width={15} height={15} /> },
-            { id: "board", label: "보드", icon: <IconBoard width={15} height={15} /> },
-            { id: "list", label: "리스트", icon: <IconList width={15} height={15} /> },
-            { id: "timeline", label: "타임라인", icon: <IconTimeline width={15} height={15} /> },
-            { id: "calendar", label: "캘린더", icon: <IconCalendar width={15} height={15} /> },
-            { id: "gallery", label: "갤러리", icon: <IconGallery width={15} height={15} /> }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={viewMode === tab.id}
-              className={`view-tab ${viewMode === tab.id ? "active" : ""}`}
-              onClick={() => setViewMode(tab.id)}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-            </button>
-          ))}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={true}
+            className="view-tab active"
+            onClick={() => {
+              setSettingsSubmenu("layout");
+              setIsSettingsOpen((v) => !v);
+            }}
+          >
+            {LAYOUT_ICONS[viewMode] && React.createElement(LAYOUT_ICONS[viewMode], { width: 15, height: 15 })}
+            <span>{LAYOUT_LABELS[viewMode] || viewName}</span>
+          </button>
+          <button
+            type="button"
+            className="view-tab-add"
+            aria-label="보기 추가"
+            title="보기 추가"
+            onClick={() => {
+              setSettingsSubmenu("layout");
+              setIsSettingsOpen(true);
+            }}
+          >
+            <IconPlus width={14} height={14} />
+          </button>
         </div>
 
         <div className="toolbar-actions">
+          <button
+            type="button"
+            className={`toolbar-icon-btn ${statusFilter !== "all" ? "active" : ""}`}
+            aria-label="필터"
+            title="필터"
+            onClick={() => setShowToolbarControls((v) => !v)}
+          >
+            <IconFilter width={15} height={15} />
+          </button>
+          <button
+            type="button"
+            className={`toolbar-icon-btn ${sortBy !== "default" ? "active" : ""}`}
+            aria-label="정렬"
+            title="정렬"
+            onClick={() => setShowToolbarControls((v) => !v)}
+          >
+            <IconSort width={15} height={15} />
+          </button>
+          <button
+            type="button"
+            className="toolbar-icon-btn"
+            aria-label="자동화"
+            title="AI 자동 채우기"
+            onClick={() => {
+              if (isLocked) {
+                onNotify?.("잠금 상태에서는 자동 채우기를 실행할 수 없습니다.");
+                return;
+              }
+              onAiAutofill?.();
+            }}
+          >
+            <IconZap width={15} height={15} />
+          </button>
+          <button
+            type="button"
+            className="toolbar-icon-btn"
+            aria-label="보기 링크 복사"
+            title="보기 링크 복사"
+            onClick={async () => {
+              try {
+                await navigator.clipboard?.writeText(window.location.href);
+                onNotify?.("현재 보기 링크를 복사했습니다.");
+              } catch {
+                onNotify?.("링크 복사가 제한된 환경입니다.");
+              }
+            }}
+          >
+            <IconUnlink width={15} height={15} />
+          </button>
+          <button
+            type="button"
+            className={`toolbar-icon-btn ${searchQuery ? "active" : ""}`}
+            aria-label="검색"
+            title="검색"
+            onClick={() => setShowToolbarControls((v) => !v)}
+          >
+            <IconSearch width={15} height={15} />
+          </button>
+          <button
+            type="button"
+            className="toolbar-icon-btn"
+            aria-label="보기 설정"
+            title="보기 설정"
+            onClick={() => {
+              setSettingsSubmenu("layout");
+              setIsSettingsOpen((v) => !v);
+            }}
+          >
+            <IconSliders width={15} height={15} />
+          </button>
+          <button type="button" className="btn-primary btn-new" onClick={() => safeOpenModal({})}>
+            <span>새로 만들기</span>
+            <IconChevronDown width={12} height={12} />
+          </button>
+        </div>
+      </div>
+
+      {/* 필터·정렬·검색 토글 바 */}
+      {showToolbarControls && (
+        <div className="toolbar-filter-bar">
           <input
             type="search"
             className="control-input"
@@ -359,24 +486,8 @@ export function TasksDatabaseView({
             <option value="dueDesc">마감일 늦은 순</option>
             <option value="titleAsc">이름 가나다순</option>
           </select>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="보기 설정"
-            title="보기 설정"
-            onClick={() => {
-              setSettingsSubmenu("main");
-              setIsSettingsOpen((v) => !v);
-            }}
-          >
-            <IconSliders />
-          </button>
-          <button type="button" className="btn-primary" onClick={() => safeOpenModal({})}>
-            <IconPlus width={15} height={15} />
-            <span>새로 만들기</span>
-          </button>
         </div>
-      </div>
+      )}
 
       {/* 1. 표 뷰 */}
       {viewMode === "table" &&
@@ -404,7 +515,7 @@ export function TasksDatabaseView({
               <div className="group-footer">
                 <button
                   type="button"
-                  className="add-row-btn"
+                  className="add-page-btn"
                   onClick={() =>
                     safeOpenModal({
                       defaultProject: sec.defaultProject || DEFAULT_PROJECTS[0],
@@ -412,7 +523,8 @@ export function TasksDatabaseView({
                     })
                   }
                 >
-                  + 새 작업
+                  <IconPlus width={13} height={13} />
+                  <span>새 페이지</span>
                 </button>
                 <span className="count-badge">완료 {doneCount}/{sec.items.length}</span>
               </div>
@@ -479,7 +591,7 @@ export function TasksDatabaseView({
               onClick={() => onOpenModal({ task, readOnly: isLocked })}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: "10px", fontWeight: 550 }}>
-                <span aria-hidden="true">📄</span>
+                {showPageIcon && <span aria-hidden="true">📄</span>}
                 <span>{task.title}</span>
               </span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
@@ -532,10 +644,19 @@ export function TasksDatabaseView({
       {viewMode === "calendar" && (() => {
         const year = calendarMonth.getFullYear();
         const month = calendarMonth.getMonth();
-        const firstDayOfWeek = new Date(year, month, 1).getDay();
+        // 월요일 시작 캘린더: getDay()가 0(일)~6(토)이므로 월=0, 화=1, ..., 일=6으로 변환
+        const rawDay = new Date(year, month, 1).getDay();
+        const firstDayOfWeek = rawDay === 0 ? 6 : rawDay - 1;
         const daysInMonth = new Date(year, month + 1, 0).getDate();
         const prevMonthDays = new Date(year, month, 0).getDate();
-        const todayIso = new Date().toISOString().slice(0, 10);
+        const nowLocal = new Date();
+        const todayIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, "0")}-${String(nowLocal.getDate()).padStart(2, "0")}`;
+
+        // 주말 미표시 시 월~금 5열, 그 외 월~일 7열
+        const weekdayLabels = showWeekends
+          ? ["월", "화", "수", "목", "금", "토", "일"]
+          : ["월", "화", "수", "목", "금"];
+        const totalCols = weekdayLabels.length;
 
         const cells = [];
         for (let i = firstDayOfWeek - 1; i >= 0; i--) {
@@ -548,10 +669,26 @@ export function TasksDatabaseView({
           cells.push({ date: dt, iso: `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`, otherMonth: false });
         }
         while (cells.length % 7 !== 0) {
-          const d = cells.length - (firstDayOfWeek + daysInMonth) + 1;
+          const excess = cells.length - (firstDayOfWeek + daysInMonth);
+          const d = excess + 1;
           const dt = new Date(year, month + 1, d);
           cells.push({ date: dt, iso: `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`, otherMonth: true });
         }
+
+        // 주말 미표시 시 토/일 셀 필터링
+        const weekFilteredCells = showWeekends
+          ? cells
+          : cells.filter((cell) => {
+              const dow = cell.date.getDay();
+              return dow !== 0 && dow !== 6; // 일(0)과 토(6) 제외
+            });
+
+        const displayCells = (() => {
+          if (calendarUnit !== "주") return weekFilteredCells;
+          const todayIdx = weekFilteredCells.findIndex((c) => c.iso === todayIso);
+          const weekIdx = todayIdx >= 0 ? Math.floor(todayIdx / totalCols) : 0;
+          return weekFilteredCells.slice(weekIdx * totalCols, (weekIdx + 1) * totalCols);
+        })();
 
         return (
           <div className="calendar-wrap">
@@ -587,14 +724,14 @@ export function TasksDatabaseView({
               </div>
             </div>
 
-            <div className="calendar-weekdays">
-              {["일", "월", "화", "수", "목", "금", "토"].map((w) => (
+            <div className="calendar-weekdays" style={{ gridTemplateColumns: `repeat(${totalCols}, minmax(0, 1fr))` }}>
+              {weekdayLabels.map((w) => (
                 <div key={w} className="calendar-weekday">{w}</div>
               ))}
             </div>
 
-            <div className="calendar-grid">
-              {cells.map((cell) => {
+            <div className="calendar-grid" data-cols={totalCols} style={{ gridTemplateColumns: `repeat(${totalCols}, minmax(0, 1fr))` }}>
+              {displayCells.map((cell) => {
                 const dayTasks = filteredTasks.filter((t) => t.dueDate === cell.iso);
                 return (
                   <div
@@ -611,7 +748,21 @@ export function TasksDatabaseView({
                       }
                     }}
                   >
-                    <span className="calendar-day-num">{cell.date.getDate()}</span>
+                    <div className="calendar-cell-top">
+                      <button
+                        type="button"
+                        className="calendar-add-btn"
+                        title="항목 추가"
+                        aria-label={`${cell.iso} 항목 추가`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          safeOpenModal({ defaultDueDate: cell.iso });
+                        }}
+                      >
+                        <IconPlus width={13} height={13} />
+                      </button>
+                      <span className="calendar-day-num">{cell.date.getDate()}</span>
+                    </div>
                     {dayTasks.map((t) => (
                       <button
                         key={t.id}
@@ -683,23 +834,176 @@ export function TasksDatabaseView({
         </div>
       )}
 
-      {/* 한글 보기 설정(View settings) 드로어 */}
+      {/* 7. 차트 뷰 */}
+      {viewMode === "chart" && (() => {
+        const statusCounts = ["시작 전", "진행 중", "완료"].map((st) => ({
+          label: st,
+          count: filteredTasks.filter((t) => t.status === st).length,
+          cls: getStatusClass(st)
+        }));
+        const maxCount = Math.max(1, ...statusCounts.map((s) => s.count));
+        const prioCounts = ["높음", "중간", "낮음"].map((pr) => ({
+          label: pr,
+          count: filteredTasks.filter((t) => t.priority === pr).length
+        }));
+        return (
+          <div className="chart-view-grid">
+            <section className="card-box">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>상태별 작업 분포</h2>
+                <span className="count-badge">총 {filteredTasks.length}건</span>
+              </div>
+              <div className="chart-bars">
+                {statusCounts.map((item) => (
+                  <div key={item.label} className="chart-bar-row">
+                    <span className="chart-bar-label">{item.label}</span>
+                    <div className="chart-bar-track">
+                      <div
+                        className={`chart-bar-fill ${item.cls}`}
+                        style={{ width: `${Math.round((item.count / maxCount) * 100)}%` }}
+                      />
+                    </div>
+                    <span className="chart-bar-num">{item.count}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="card-box">
+              <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>우선순위별 현황</h2>
+              <div className="chart-bars">
+                {prioCounts.map((item) => (
+                  <div key={item.label} className="chart-bar-row">
+                    <span className="chart-bar-label">{item.label}</span>
+                    <div className="chart-bar-track">
+                      <div
+                        className="chart-bar-fill status-doing"
+                        style={{ width: `${Math.round((item.count / Math.max(1, filteredTasks.length)) * 100)}%` }}
+                      />
+                    </div>
+                    <span className="chart-bar-num">{item.count}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        );
+      })()}
+
+      {/* 8. 피드 뷰 */}
+      {viewMode === "feed" && (
+        <div className="feed-list">
+          {filteredTasks.length === 0 ? (
+            <div className="card-box" style={{ color: "var(--text-muted)", textAlign: "center" }}>
+              표시할 작업 피드가 없습니다.
+            </div>
+          ) : (
+            filteredTasks.map((task) => {
+              const initial = (task.assignee || "?").trim().charAt(0) || "?";
+              return (
+                <article key={task.id} className="feed-card" onClick={() => onOpenModal({ task, readOnly: isLocked })}>
+                  <div className="feed-card-head">
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <span className="assignee-avatar" aria-hidden="true">{initial}</span>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: "14px" }}>{task.assignee || "담당자 미지정"}</div>
+                        <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                          {task.project}{task.dueDate ? ` · ${formatKoreanDate(task.dueDate)}` : ""}
+                        </div>
+                      </div>
+                    </div>
+                    {visibleProps.status && (
+                      <span className={`status-pill ${getStatusClass(task.status)}`}>
+                        <span className="status-dot" aria-hidden="true" />
+                        <span>{task.status}</span>
+                      </span>
+                    )}
+                  </div>
+                  <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>
+                    {showPageIcon && <span aria-hidden="true" style={{ marginRight: "6px" }}>📄</span>}
+                    {task.title}
+                  </h3>
+                  {visibleProps.summary && (
+                    <p style={{ margin: 0, fontSize: "14px", color: "var(--text-secondary)" }}>
+                      {task.summary || "요약 내용이 없습니다."}
+                    </p>
+                  )}
+                </article>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* 9. 지도 뷰 */}
+      {viewMode === "map" && (
+        <div className="map-view-wrap">
+          <div className="map-canvas">
+            <div className="map-grid-bg" aria-hidden="true" />
+            {filteredTasks.map((task, idx) => {
+              const left = 14 + ((idx * 23) % 72);
+              const top = 18 + ((idx * 29) % 62);
+              return (
+                <button
+                  key={task.id}
+                  type="button"
+                  className={`map-pin ${getStatusClass(task.status)}`}
+                  style={{ left: `${left}%`, top: `${top}%` }}
+                  onClick={() => onOpenModal({ task, readOnly: isLocked })}
+                  title={`${task.title} (${task.project})`}
+                >
+                  <span className="map-pin-dot" aria-hidden="true" />
+                  <span>{task.title}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="map-sidebar-list">
+            {filteredTasks.map((task) => (
+              <button
+                key={task.id}
+                type="button"
+                className="list-row"
+                onClick={() => onOpenModal({ task, readOnly: isLocked })}
+              >
+                <span style={{ fontWeight: 600 }}>{task.title}</span>
+                <span style={{ fontSize: "13px", color: "var(--text-muted)" }}>{task.project}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Notion 스타일 레이아웃 / 보기 설정 우측 패널 */}
       {isSettingsOpen && (
         <aside className="settings-drawer" role="dialog" aria-label="보기 설정">
           <div className="modal-header">
-            <h2 style={{ fontSize: "16px" }}>
-              {settingsSubmenu === "main"
-                ? "보기 설정"
-                : settingsSubmenu === "layout"
-                ? "레이아웃 선택"
-                : settingsSubmenu === "props"
-                ? "속성 표시 설정"
-                : settingsSubmenu === "group"
-                ? "그룹 기준"
-                : "조건부 색상"}
-            </h2>
+            {settingsSubmenu !== "layout" ? (
+              <h2 style={{ fontSize: "16px" }}>
+                {settingsSubmenu === "main"
+                  ? "보기 설정"
+                  : settingsSubmenu === "props"
+                  ? "속성 표시 설정"
+                  : settingsSubmenu === "group"
+                  ? "그룹 기준"
+                  : "조건부 색상"}
+              </h2>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ minWidth: "32px", minHeight: "32px" }}
+                  onClick={() => setSettingsSubmenu("main")}
+                  aria-label="뒤로"
+                >
+                  <IconChevronLeft width={14} height={14} />
+                </button>
+                <h2 style={{ fontSize: "16px", margin: 0 }}>레이아웃</h2>
+              </div>
+            )}
             <div style={{ display: "flex", gap: "4px" }}>
-              {settingsSubmenu !== "main" && (
+              {settingsSubmenu !== "main" && settingsSubmenu !== "layout" && (
                 <button
                   type="button"
                   className="btn-ghost"
@@ -714,11 +1018,113 @@ export function TasksDatabaseView({
                 className="icon-btn"
                 onClick={() => setIsSettingsOpen(false)}
                 aria-label="보기 설정 닫기"
+                style={{ minWidth: "32px", minHeight: "32px" }}
               >
-                <IconClose />
+                <IconClose width={14} height={14} />
               </button>
             </div>
           </div>
+
+          {/* 레이아웃 선택: Notion 스타일 3열 아이콘 그리드 */}
+          {settingsSubmenu === "layout" && (
+            <>
+              <div className="layout-icon-grid">
+                {Object.entries(LAYOUT_LABELS).map(([id, label]) => {
+                  const LayoutIcon = LAYOUT_ICONS[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`layout-icon-item ${viewMode === id ? "selected" : ""}`}
+                      onClick={() => {
+                        setViewMode(id);
+                      }}
+                    >
+                      <span className="layout-icon-box">
+                        <LayoutIcon width={20} height={20} />
+                      </span>
+                      <span className="layout-icon-label">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 레이아웃 설정 토글 옵션들 (Notion 스타일) */}
+              <div className="layout-settings-list">
+                <div className="layout-setting-row">
+                  <span>페이지 아이콘 표시</span>
+                  <label className="toggle-switch">
+                    <input
+                      type="checkbox"
+                      checked={showPageIcon}
+                      onChange={() => setShowPageIcon((v) => !v)}
+                    />
+                    <span className="toggle-slider" />
+                  </label>
+                </div>
+                <div className="layout-setting-row">
+                  <span>페이지 제목 줄바꿈</span>
+                  <label className="toggle-switch">
+                    <input
+                      type="checkbox"
+                      checked={wrapTitle}
+                      onChange={() => setWrapTitle((v) => !v)}
+                    />
+                    <span className="toggle-slider" />
+                  </label>
+                </div>
+                {viewMode === "calendar" && (
+                  <>
+                    <button
+                      type="button"
+                      className="layout-setting-row clickable"
+                      onClick={() => {
+                        const opts = ["날짜", "마감일", "생성일"];
+                        const idx = opts.indexOf(calendarDateField);
+                        setCalendarDateField(opts[(idx + 1) % opts.length]);
+                      }}
+                    >
+                      <span>캘린더 표시 기준</span>
+                      <span className="layout-setting-value">{calendarDateField} ›</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="layout-setting-row clickable"
+                      onClick={() => {
+                        setCalendarUnit((v) => (v === "월" ? "주" : "월"));
+                      }}
+                    >
+                      <span>캘린더 표시 단위</span>
+                      <span className="layout-setting-value">{calendarUnit} ›</span>
+                    </button>
+                    <div className="layout-setting-row">
+                      <span>주말 표시</span>
+                      <label className="toggle-switch">
+                        <input
+                          type="checkbox"
+                          checked={showWeekends}
+                          onChange={() => setShowWeekends((v) => !v)}
+                        />
+                        <span className="toggle-slider" />
+                      </label>
+                    </div>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="layout-setting-row clickable"
+                  onClick={() => {
+                    const opts = ["중앙에서 보기", "측면에서 보기", "전체 페이지"];
+                    const idx = opts.indexOf(pageViewMode);
+                    setPageViewMode(opts[(idx + 1) % opts.length]);
+                  }}
+                >
+                  <span>페이지 보기 선택</span>
+                  <span className="layout-setting-value">{pageViewMode} ›</span>
+                </button>
+              </div>
+            </>
+          )}
 
           {settingsSubmenu === "main" && (
             <>
@@ -804,22 +1210,6 @@ export function TasksDatabaseView({
             </>
           )}
 
-          {settingsSubmenu === "layout" &&
-            Object.entries(LAYOUT_LABELS).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className="settings-row"
-                onClick={() => {
-                  setViewMode(id);
-                  setSettingsSubmenu("main");
-                }}
-              >
-                <span>{label}</span>
-                <span className="settings-row-value">{viewMode === id ? "✓" : ""}</span>
-              </button>
-            ))}
-
           {settingsSubmenu === "props" &&
             [
               { key: "status", label: "상태" },
@@ -830,13 +1220,16 @@ export function TasksDatabaseView({
             ].map((prop) => (
               <label key={prop.key} className="settings-row" style={{ cursor: "pointer" }}>
                 <span>{prop.label}</span>
-                <input
-                  type="checkbox"
-                  checked={visibleProps[prop.key]}
-                  onChange={() =>
-                    setVisibleProps((prev) => ({ ...prev, [prop.key]: !prev[prop.key] }))
-                  }
-                />
+                <label className="toggle-switch">
+                  <input
+                    type="checkbox"
+                    checked={visibleProps[prop.key]}
+                    onChange={() =>
+                      setVisibleProps((prev) => ({ ...prev, [prop.key]: !prev[prop.key] }))
+                    }
+                  />
+                  <span className="toggle-slider" />
+                </label>
               </label>
             ))}
 

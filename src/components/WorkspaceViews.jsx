@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { PAGE_TEMPLATES } from "../data/initialData";
+import { deriveCreatedAt, PAGE_TEMPLATES } from "../data/initialData";
 import {
   IconCalendar,
   IconChat,
@@ -334,8 +334,10 @@ export function LibraryView({ pages, onNavigate, onApplyTemplate, onExportData, 
               <span>{p.icon || "📄"}</span>
               <span>{p.title || "새 페이지"}</span>
             </div>
-            <div style={{ fontSize: "13px", color: "var(--text-muted)" }}>
-              {p.space} · {p.updatedAt}
+            <div style={{ fontSize: "13px", color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: "2px" }}>
+              <span>{p.space}</span>
+              <span>최초 입력: {deriveCreatedAt(p)}</span>
+              <span>최종 수정: {p.updatedAt || "기록 없음"}</span>
             </div>
           </button>
         ))}

@@ -4,6 +4,8 @@ import {
   DEFAULT_NOTIFICATIONS,
   DEFAULT_PAGES,
   DEFAULT_TASKS,
+  deriveCreatedAt,
+  formatDateTime,
   generateLocalAiReply
 } from "./data/initialData";
 import Sidebar from "./components/Sidebar";
@@ -200,6 +202,8 @@ export default function App() {
     setSidebarOpenMobile(false);
   };
 
+  const formatNowDateTime = () => formatDateTime(new Date());
+
   const handleCreateNewPage = () => {
     // 아직 아무것도 적지 않은 빈 새 페이지가 이미 있으면 중복 생성하지 않고 바로 이어서 작성한다.
     const existingEmpty = pages.find(
@@ -207,6 +211,8 @@ export default function App() {
         p.space === "Private" &&
         !(p.title || "").trim() &&
         !(p.plainText || "").trim() &&
+        !p.inlineDb &&
+        !(p.htmlContent || "").includes("<table") &&
         (p.blocks || []).every((b) => !(b.text || "").trim())
     );
     if (existingEmpty) {
@@ -214,6 +220,7 @@ export default function App() {
       return;
     }
 
+    const nowStr = formatNowDateTime();
     const newPage = {
       id: `pg_${Date.now()}`,
       space: "Private",
@@ -221,7 +228,8 @@ export default function App() {
       title: "",
       cover: "",
       favorite: false,
-      updatedAt: "방금 생성",
+      createdAt: nowStr,
+      updatedAt: nowStr,
       comments: [],
       htmlContent: "",
       plainText: "",
@@ -278,6 +286,7 @@ export default function App() {
       .map((m) => `<p><strong>[${m.time || ""}]</strong> ${m.text.replace(/</g, "&lt;")}</p>`)
       .join("");
     const plainText = userMemos.map((m) => m.text).join("\n");
+    const nowStr = formatNowDateTime();
     const newPage = {
       id: `pg_${Date.now()}`,
       space: "Private",
@@ -285,7 +294,8 @@ export default function App() {
       title: "빠른 메모 모음",
       cover: "",
       favorite: false,
-      updatedAt: "방금 생성",
+      createdAt: nowStr,
+      updatedAt: nowStr,
       comments: [],
       htmlContent,
       plainText,
@@ -297,7 +307,18 @@ export default function App() {
   };
 
   const handleUpdatePage = (pageId, patch) => {
-    setPages((prev) => prev.map((p) => (p.id === pageId ? { ...p, ...patch } : p)));
+    const nowStr = formatNowDateTime();
+    setPages((prev) =>
+      prev.map((p) => {
+        if (p.id !== pageId) return p;
+        return {
+          ...p,
+          ...patch,
+          createdAt: deriveCreatedAt(p),
+          updatedAt: nowStr
+        };
+      })
+    );
   };
 
   const handleDeletePage = (pageId) => {
@@ -307,6 +328,7 @@ export default function App() {
   };
 
   const handleApplyTemplate = (tpl) => {
+    const nowStr = formatNowDateTime();
     const newPage = {
       id: `pg_${Date.now()}`,
       space: "Private",
@@ -314,7 +336,8 @@ export default function App() {
       title: tpl.title,
       cover: "",
       favorite: false,
-      updatedAt: "방금 생성",
+      createdAt: nowStr,
+      updatedAt: nowStr,
       comments: [],
       blocks: tpl.blocks.map((b, i) => ({ ...b, id: `tpl_${Date.now()}_${i}` }))
     };
@@ -325,6 +348,7 @@ export default function App() {
 
   const handleCreateMeetingNote = (transcript) => {
     const safe = transcript.replace(/</g, "&lt;");
+    const nowStr = formatNowDateTime();
     const newPage = {
       id: `pg_${Date.now()}`,
       space: "Private",
@@ -332,7 +356,8 @@ export default function App() {
       title: "회의 음성 전사 노트",
       cover: "",
       favorite: false,
-      updatedAt: "방금 생성",
+      createdAt: nowStr,
+      updatedAt: nowStr,
       comments: [],
       htmlContent: `<h2>전사 내용</h2><p>${safe}</p>`,
       plainText: transcript,
@@ -656,6 +681,7 @@ export default function App() {
 
       {modalState && (
         <TaskDetailModal
+          key={modalState.task?.id || modalState.defaultDueDate || "new"}
           modalState={modalState}
           onClose={() => setModalState(null)}
           onSave={handleSaveTask}
