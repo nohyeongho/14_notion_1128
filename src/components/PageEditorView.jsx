@@ -96,6 +96,36 @@ const NOTION_BG_COLORS = [
 
 const FONT_SIZES = [7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32];
 
+const FONT_FAMILIES = [
+  { label: "Pretendard (프리텐다드) (기본)", value: "" },
+  { label: "Noto Sans KR (본고딕)", value: "'Noto Sans KR', 'Noto Sans', sans-serif" },
+  { label: "Noto Serif KR (본명조)", value: "'Noto Serif KR', 'Noto Serif', serif" },
+  { label: "맑은 고딕", value: "'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif" },
+  { label: "나눔고딕", value: "'Nanum Gothic', 'Apple SD Gothic Neo', sans-serif" },
+  { label: "돋움", value: "Dotum, '돋움', sans-serif" },
+  { label: "굴림", value: "Gulim, '굴림', sans-serif" },
+  { label: "바탕 / 명조", value: "Batang, '바탕', Georgia, serif" },
+  { label: "고정폭 (코드)", value: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" },
+  { label: "Arial", value: "Arial, Helvetica, sans-serif" }
+];
+
+const LINE_HEIGHTS = [
+  { label: "줄간격 1.0 (좁게)", value: "1.0" },
+  { label: "줄간격 1.15", value: "1.15" },
+  { label: "줄간격 1.3", value: "1.3" },
+  { label: "줄간격 1.5", value: "1.5" },
+  { label: "줄간격 1.75 (기본)", value: "1.75" },
+  { label: "줄간격 2.0 (넓게)", value: "2.0" }
+];
+
+const LETTER_SPACINGS = [
+  { label: "자간 -0.05em (좁게)", value: "-0.05em" },
+  { label: "자간 -0.025em", value: "-0.025em" },
+  { label: "자간 -0.011em (기본)", value: "-0.011em" },
+  { label: "자간 0.02em (넓게)", value: "0.02em" },
+  { label: "자간 0.06em (매우 넓게)", value: "0.06em" }
+];
+
 // [설계 의도]
 // 외부 웹페이지나 AI 응답을 복사해 붙여넣을 때 굵기·목록·코드·형광펜 서식은 유지하되,
 // 스크립트나 인라인 이벤트 핸들러(onclick 등) 같은 위험 요소는 제거해 안전성을 확보한다.
@@ -117,6 +147,14 @@ function sanitizeRichHtml(rawHtml) {
     if (/^(https?:|mailto:)/i.test(href)) {
       a.setAttribute("target", "_blank");
       a.setAttribute("rel", "noopener noreferrer");
+    }
+  });
+  // tr / tbody / thead / table 바로 아래에 잘못 들어간 span/공백 래퍼를 정리해 표 구조를 보호한다.
+  doc.querySelectorAll("tr > span, tr > font, tbody > span, thead > span").forEach((badEl) => {
+    if (badEl.querySelector("td, th")) {
+      badEl.replaceWith(...badEl.childNodes);
+    } else if (!badEl.textContent.trim()) {
+      badEl.remove();
     }
   });
   return doc.body.innerHTML;
@@ -198,7 +236,15 @@ export default function PageEditorView({
   const activeTableCellRef = useRef(null);
   const [isInTable, setIsInTable] = useState(false);
   const [showCellShading, setShowCellShading] = useState(false);
+  const [showBorderMenu, setShowBorderMenu] = useState(false);
   const tableSortAscRef = useRef(true);
+  // 선택된 텍스트의 현재 계산된 스타일을 툴바 드롭다운에 반영하기 위한 상태
+  const [toolbarStyleState, setToolbarStyleState] = useState({
+    fontSize: "",
+    fontFamily: "",
+    lineHeight: "",
+    letterSpacing: ""
+  });
 
   // 바깥 영역 클릭 시 플로팅 편집 도구 닫기
   useEffect(() => {
@@ -240,6 +286,7 @@ export default function PageEditorView({
     setDbSortBy("default");
     setIsInTable(false);
     setShowCellShading(false);
+    setShowBorderMenu(false);
     activeTableCellRef.current = null;
   }, [page?.id]);
 
@@ -458,6 +505,7 @@ export default function PageEditorView({
       const textNodes = [];
       let cur;
       while ((cur = walker.nextNode())) {
+        if (["TABLE", "TBODY", "THEAD", "TFOOT", "TR", "COLGROUP", "COL"].includes(cur.parentElement?.tagName)) continue;
         if (cur.parentElement?.closest("a, code, pre")) continue;
         if (/https?:\/\/[^\s<]+/i.test(cur.textContent || "")) {
           textNodes.push(cur);
@@ -604,18 +652,72 @@ export default function PageEditorView({
     syncEditorContent();
   };
 
-  const toggleTableBorders = () => {
+  const applyTableBorder = (mode) => {
     const ctx = getTableCtx();
     if (!ctx) return;
-    ctx.table.classList.toggle("no-borders");
+    const { table, cell } = ctx;
+    if (mode === "none") {
+      table.classList.add("no-borders");
+      table.style.border = "";
+      table.querySelectorAll("th, td").forEach((c) => {
+        c.style.border = "";
+        c.style.borderTop = "";
+        c.style.borderBottom = "";
+        c.style.borderLeft = "";
+        c.style.borderRight = "";
+      });
+      onNotify("표 테두리를 숨겼습니다.");
+    } else if (mode === "all") {
+      table.classList.remove("no-borders");
+      table.style.border = "";
+      table.querySelectorAll("th, td").forEach((c) => {
+        c.style.border = "1px solid var(--border-strong)";
+      });
+      onNotify("모든 테두리를 그렸습니다.");
+    } else if (mode === "thick") {
+      table.classList.remove("no-borders");
+      table.querySelectorAll("th, td").forEach((c) => {
+        c.style.border = "2px solid var(--text-primary)";
+      });
+      onNotify("굵은 테두리를 적용했습니다.");
+    } else if (mode === "outer") {
+      table.classList.remove("no-borders");
+      table.style.border = "2px solid var(--text-primary)";
+      onNotify("바깥쪽 테두리를 그렸습니다.");
+    } else if (mode === "cell") {
+      table.classList.remove("no-borders");
+      cell.style.border = "1.5px solid var(--text-primary)";
+      onNotify("현재 셀 테두리를 그렸습니다.");
+    } else if (mode === "top" || mode === "bottom" || mode === "left" || mode === "right") {
+      table.classList.remove("no-borders");
+      const cap = mode.charAt(0).toUpperCase() + mode.slice(1);
+      const key = `border${cap}`;
+      cell.style[key] = cell.style[key] ? "" : "1.5px solid var(--text-primary)";
+    }
+    setShowBorderMenu(false);
     syncEditorContent();
-    onNotify(ctx.table.classList.contains("no-borders") ? "표 테두리를 숨겼습니다." : "표 테두리를 표시합니다.");
+  };
+
+  const getSelectedCellsInTable = (ctx) => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return [ctx.cell];
+    const range = sel.getRangeAt(0);
+    const cells = Array.from(ctx.table.querySelectorAll("th, td")).filter((c) => {
+      try {
+        return range.intersectsNode(c);
+      } catch {
+        return false;
+      }
+    });
+    return cells.length > 0 ? cells : [ctx.cell];
   };
 
   const applyCellShading = (bg) => {
     const ctx = getTableCtx();
     if (!ctx) return;
-    ctx.cell.style.backgroundColor = bg;
+    getSelectedCellsInTable(ctx).forEach((c) => {
+      c.style.backgroundColor = bg;
+    });
     setShowCellShading(false);
     syncEditorContent();
   };
@@ -623,7 +725,9 @@ export default function PageEditorView({
   const alignCellText = (align) => {
     const ctx = getTableCtx();
     if (!ctx) return;
-    ctx.cell.style.textAlign = align;
+    getSelectedCellsInTable(ctx).forEach((c) => {
+      c.style.textAlign = align;
+    });
     syncEditorContent();
   };
 
@@ -668,6 +772,10 @@ export default function PageEditorView({
   const handleEditorSelectionCheck = () => {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      if (sel && editorRef.current?.contains(sel.anchorNode)) {
+        savedRangeRef.current = null;
+        setToolbarStyleState({ fontSize: "", fontFamily: "", lineHeight: "", letterSpacing: "" });
+      }
       setSelectionMenu(null);
       return;
     }
@@ -682,6 +790,21 @@ export default function PageEditorView({
       return;
     }
     savedRangeRef.current = range.cloneRange();
+    // 선택된 텍스트의 계산된 글자 크기를 읽어 툴바 드롭다운에 동기화
+    const anchorEl =
+      range.startContainer.nodeType === Node.TEXT_NODE
+        ? range.startContainer.parentElement
+        : range.startContainer;
+    if (anchorEl) {
+      const cs = window.getComputedStyle(anchorEl);
+      const px = Math.round(parseFloat(cs.fontSize));
+      setToolbarStyleState({
+        fontSize: FONT_SIZES.includes(px) ? String(px) : "",
+        fontFamily: "",
+        lineHeight: "",
+        letterSpacing: ""
+      });
+    }
     const rect = range.getBoundingClientRect();
     const menuWidth = 224;
     const left = Math.max(12, Math.min(window.innerWidth - menuWidth - 12, rect.left));
@@ -703,28 +826,173 @@ export default function PageEditorView({
     setSelectionMenu(null);
   };
 
-  // 선택한 텍스트가 있으면 해당 텍스트만, 없으면 페이지 기본 글자 크기를 변경한다.
-  const applyFontSize = (px, useSavedRange = false) => {
-    if (!editorRef.current) return;
+  // 저장된 선택 영역(Range)을 안전하게 복원해 반환한다.
+  const restoreEditorRange = (useSavedRange) => {
+    if (!editorRef.current) return null;
     editorRef.current.focus();
     const sel = window.getSelection();
     if (useSavedRange && savedRangeRef.current && sel) {
-      sel.removeAllRanges();
-      sel.addRange(savedRangeRef.current);
+      try {
+        if (editorRef.current.contains(savedRangeRef.current.commonAncestorContainer)) {
+          sel.removeAllRanges();
+          sel.addRange(savedRangeRef.current);
+        }
+      } catch {
+        // 선택 영역이 이미 DOM에서 제거된 경우 무시
+      }
     }
-    if (sel && !sel.isCollapsed && editorRef.current.contains(sel.anchorNode)) {
-      document.execCommand("fontSize", false, "7");
-      editorRef.current.querySelectorAll('font[size="7"]').forEach((fontEl) => {
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+    const range = sel.getRangeAt(0);
+    if (!editorRef.current.contains(range.commonAncestorContainer)) return null;
+    return { sel, range };
+  };
+
+  // 표(td/th)·문단(p)·링크(a) 구조를 절대 깨뜨리지 않도록 선택된 텍스트 노드 단위로만 스타일을 감싼다.
+  const wrapRangeWithInlineStyle = (styleProp, value) => {
+    const ctx = restoreEditorRange(true);
+    if (!ctx) return false;
+    const { sel, range } = ctx;
+
+    const root =
+      range.commonAncestorContainer.nodeType === Node.TEXT_NODE
+        ? range.commonAncestorContainer.parentElement
+        : range.commonAncestorContainer;
+    if (!root) return false;
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const matchingNodes = [];
+    const tableStructuralTags = new Set(["TABLE", "TBODY", "THEAD", "TFOOT", "TR", "COLGROUP", "COL"]);
+    let cur;
+    while ((cur = walker.nextNode())) {
+      if (!cur.textContent || !cur.textContent.trim()) continue;
+      if (tableStructuralTags.has(cur.parentElement?.tagName)) continue;
+      try {
+        if (range.intersectsNode(cur)) {
+          matchingNodes.push(cur);
+        }
+      } catch {
+        // 범위 교차 검사 실패 시 무시
+      }
+    }
+
+    if (matchingNodes.length === 0) return false;
+
+    let firstNode = null;
+    let lastNode = null;
+
+    matchingNodes.forEach((tn) => {
+      const startOff = tn === range.startContainer ? range.startOffset : 0;
+      const endOff = tn === range.endContainer ? range.endOffset : tn.textContent.length;
+      if (startOff >= endOff) return;
+
+      let targetTn = tn;
+      if (endOff < targetTn.textContent.length) {
+        targetTn.splitText(endOff);
+      }
+      if (startOff > 0) {
+        targetTn = targetTn.splitText(startOff);
+      }
+
+      const parent = targetTn.parentElement;
+      if (
+        parent &&
+        parent.tagName === "SPAN" &&
+        parent.childNodes.length === 1 &&
+        editorRef.current?.contains(parent)
+      ) {
+        parent.style[styleProp] = value;
+        if (!firstNode) firstNode = parent;
+        lastNode = parent;
+      } else {
         const span = document.createElement("span");
-        span.style.fontSize = `${px}px`;
-        span.innerHTML = fontEl.innerHTML;
-        fontEl.replaceWith(span);
-      });
+        if (value) span.style[styleProp] = value;
+        targetTn.parentNode.insertBefore(span, targetTn);
+        span.appendChild(targetTn);
+        if (!firstNode) firstNode = span;
+        lastNode = span;
+      }
+    });
+
+    if (!firstNode || !lastNode) return false;
+
+    const nextRange = document.createRange();
+    nextRange.setStartBefore(firstNode);
+    nextRange.setEndAfter(lastNode);
+    sel.removeAllRanges();
+    sel.addRange(nextRange);
+    savedRangeRef.current = nextRange.cloneRange();
+    return true;
+  };
+
+  // 선택한 텍스트가 있으면 해당 텍스트만, 없으면 페이지 기본 글자 크기를 변경한다.
+  const applyFontSize = (px, useSavedRange = false) => {
+    if (!editorRef.current) return;
+    if (useSavedRange && savedRangeRef.current && wrapRangeWithInlineStyle("fontSize", `${px}px`)) {
+      setToolbarStyleState((s) => ({ ...s, fontSize: String(px) }));
+      syncEditorContent();
+      onNotify(`선택한 글자 크기를 ${px}px로 변경했습니다.`);
+    } else if (!useSavedRange && restoreEditorRange(false) && wrapRangeWithInlineStyle("fontSize", `${px}px`)) {
+      setToolbarStyleState((s) => ({ ...s, fontSize: String(px) }));
       syncEditorContent();
       onNotify(`선택한 글자 크기를 ${px}px로 변경했습니다.`);
     } else {
       onUpdatePage(page.id, { fontSize: px, updatedAt: "방금 자동 저장됨" });
       onNotify(`기본 글자 크기를 ${px}px로 변경했습니다.`);
+    }
+    setSelectionMenu(null);
+  };
+
+  // 선택한 텍스트(또는 선택 없으면 페이지 전체)에 인라인 CSS 스타일(폰트·자간 등)을 적용한다.
+  const applySpanStyle = (styleProp, value, labelMsg, pageField, useSavedRange = false) => {
+    if (!editorRef.current) return;
+    const hasSel =
+      (useSavedRange && savedRangeRef.current) || Boolean(restoreEditorRange(false));
+    if (hasSel && wrapRangeWithInlineStyle(styleProp, value)) {
+      setToolbarStyleState((s) => ({ ...s, [styleProp]: value }));
+      syncEditorContent();
+      onNotify(`선택한 텍스트의 ${labelMsg}을(를) 변경했습니다.`);
+    } else {
+      onUpdatePage(page.id, { [pageField]: value, updatedAt: "방금 자동 저장됨" });
+      onNotify(`기본 ${labelMsg}을(를) 변경했습니다.`);
+    }
+    setSelectionMenu(null);
+  };
+
+  // 줄 간격(lineHeight)을 선택한 문단/표 셀 또는 페이지 전체에 적용한다.
+  const applyLineHeight = (lh, useSavedRange = false) => {
+    if (!editorRef.current) return;
+    const ctx = restoreEditorRange(useSavedRange);
+    if (ctx) {
+      const { range } = ctx;
+      const blocks = Array.from(
+        editorRef.current.querySelectorAll("p, td, th, li, blockquote, h1, h2")
+      ).filter((b) => {
+        try {
+          return range.intersectsNode(b);
+        } catch {
+          return false;
+        }
+      });
+
+      if (blocks.length > 0) {
+        blocks.forEach((b) => {
+          b.style.lineHeight = lh;
+          if (b.tagName === "P") {
+            b.style.margin = Number(lh) <= 1.3 ? "2px 0" : "";
+          }
+          b.querySelectorAll("span, a, font").forEach((child) => {
+            if (child.style) child.style.lineHeight = lh;
+          });
+        });
+      } else {
+        wrapRangeWithInlineStyle("lineHeight", lh);
+      }
+      setToolbarStyleState((s) => ({ ...s, lineHeight: lh }));
+      syncEditorContent();
+      onNotify(`선택한 영역의 줄 간격을 ${lh}로 변경했습니다.`);
+    } else {
+      onUpdatePage(page.id, { lineHeight: lh, updatedAt: "방금 자동 저장됨" });
+      onNotify(`기본 줄 간격을 ${lh}로 변경했습니다.`);
     }
     setSelectionMenu(null);
   };
@@ -991,11 +1259,12 @@ export default function PageEditorView({
         </div>
       )}
 
-      {/* 인라인 DB가 없을 때만 백지 메모장 에디터와 서식 툴바 표시 (DB 선택 시 제목 바로 아래에 DB가 위치) */}
+      {/* 인라인 DB가 없을 때만 백지 메모장 에디터와 통합 고정 편집 도구 박스 표시 */}
       {!page.inlineDb && (
         <>
-          {/* 미니 서식 툴바: 마우스/터치로 굵게·제목·목록·형광펜·표 삽입 적용 */}
-          <div className="format-toolbar" role="toolbar" aria-label="텍스트 서식">
+          <div className="editor-sticky-dock">
+            {/* 미니 서식 툴바: 마우스/터치로 굵게·제목·목록·형광펜·표 삽입·글꼴·간격 적용 */}
+            <div className="format-toolbar" role="toolbar" aria-label="텍스트 서식">
             {[
               { label: "B", title: "굵게", fn: () => document.execCommand("bold") },
               { label: "I", title: "기울임", fn: () => document.execCommand("italic") },
@@ -1025,13 +1294,11 @@ export default function PageEditorView({
               className="format-select"
               aria-label="글자 크기"
               title="글자 크기 조정"
-              value={page.fontSize || 16}
+              value={toolbarStyleState.fontSize || String(page.fontSize || 16)}
               onMouseDown={() => {
                 const sel = window.getSelection();
                 if (sel && !sel.isCollapsed && sel.rangeCount > 0 && editorRef.current?.contains(sel.anchorNode)) {
                   savedRangeRef.current = sel.getRangeAt(0).cloneRange();
-                } else {
-                  savedRangeRef.current = null;
                 }
               }}
               onChange={(e) => applyFontSize(Number(e.target.value), Boolean(savedRangeRef.current))}
@@ -1039,6 +1306,63 @@ export default function PageEditorView({
               {FONT_SIZES.map((sz) => (
                 <option key={sz} value={sz}>
                   {sz}px{sz === 16 ? " (기본)" : ""}
+                </option>
+              ))}
+            </select>
+            <select
+              className="format-select"
+              aria-label="글꼴 선택"
+              title="글꼴(폰트) 설정"
+              value={toolbarStyleState.fontFamily || page.fontFamily || ""}
+              onMouseDown={() => {
+                const sel = window.getSelection();
+                if (sel && !sel.isCollapsed && sel.rangeCount > 0 && editorRef.current?.contains(sel.anchorNode)) {
+                  savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+                }
+              }}
+              onChange={(e) => applySpanStyle("fontFamily", e.target.value, "글꼴", "fontFamily", Boolean(savedRangeRef.current))}
+            >
+              {FONT_FAMILIES.map((f) => (
+                <option key={f.label} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className="format-select"
+              aria-label="줄 간격"
+              title="줄 간격(세로 간격) 조정"
+              value={toolbarStyleState.lineHeight || page.lineHeight || "1.75"}
+              onMouseDown={() => {
+                const sel = window.getSelection();
+                if (sel && !sel.isCollapsed && sel.rangeCount > 0 && editorRef.current?.contains(sel.anchorNode)) {
+                  savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+                }
+              }}
+              onChange={(e) => applyLineHeight(e.target.value, Boolean(savedRangeRef.current))}
+            >
+              {LINE_HEIGHTS.map((lh) => (
+                <option key={lh.value} value={lh.value}>
+                  {lh.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className="format-select"
+              aria-label="자간"
+              title="글자 간격(자간) 조정"
+              value={toolbarStyleState.letterSpacing || page.letterSpacing || "-0.011em"}
+              onMouseDown={() => {
+                const sel = window.getSelection();
+                if (sel && !sel.isCollapsed && sel.rangeCount > 0 && editorRef.current?.contains(sel.anchorNode)) {
+                  savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+                }
+              }}
+              onChange={(e) => applySpanStyle("letterSpacing", e.target.value, "글자 간격", "letterSpacing", Boolean(savedRangeRef.current))}
+            >
+              {LETTER_SPACINGS.map((ls) => (
+                <option key={ls.value} value={ls.value}>
+                  {ls.label}
                 </option>
               ))}
             </select>
@@ -1144,17 +1468,52 @@ export default function PageEditorView({
                 </button>
               </div>
               <div className="table-tool-group" style={{ position: "relative" }} title="서식">
-                <button type="button" className="table-tool-btn" onClick={toggleTableBorders}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.5 2.5" aria-hidden="true">
-                    <rect x="4" y="4" width="16" height="16" rx="1" />
-                    <path d="M4 12h16M12 4v16" />
-                  </svg>
-                  <span>테두리 숨기기</span>
-                </button>
                 <button
                   type="button"
                   className="table-tool-btn"
-                  onClick={() => setShowCellShading((v) => !v)}
+                  onClick={() => {
+                    setShowBorderMenu((v) => !v);
+                    setShowCellShading(false);
+                  }}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                    <rect x="4" y="4" width="16" height="16" rx="1" />
+                    <path d="M4 12h16M12 4v16" />
+                  </svg>
+                  <span>테두리 ▾</span>
+                </button>
+                {showBorderMenu && (
+                  <div className="border-popover" role="menu" aria-label="표 테두리 그리기">
+                    {[
+                      { mode: "all", label: "모든 테두리 그리기" },
+                      { mode: "outer", label: "바깥쪽 테두리 (굵게)" },
+                      { mode: "thick", label: "전체 굵은 테두리" },
+                      { mode: "cell", label: "현재 셀 테두리" },
+                      { mode: "top", label: "위쪽 테두리 토글" },
+                      { mode: "bottom", label: "아래쪽 테두리 토글" },
+                      { mode: "left", label: "왼쪽 테두리 토글" },
+                      { mode: "right", label: "오른쪽 테두리 토글" },
+                      { mode: "none", label: "테두리 숨기기" }
+                    ].map((b) => (
+                      <button
+                        key={b.mode}
+                        type="button"
+                        role="menuitem"
+                        className="sel-row-btn"
+                        onClick={() => applyTableBorder(b.mode)}
+                      >
+                        <span>{b.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="table-tool-btn"
+                  onClick={() => {
+                    setShowCellShading((v) => !v);
+                    setShowBorderMenu(false);
+                  }}
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                     <path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z" />
@@ -1222,13 +1581,20 @@ export default function PageEditorView({
               </div>
             </div>
           )}
+          </div>
 
           {/* 순수 노션 스타일 백지 메모장 에디터 */}
           <div style={{ position: "relative" }}>
             <div
               ref={editorRef}
               className="notion-rich-editor"
-              style={{ fontSize: `${page.fontSize || 16.5}px` }}
+              style={{
+                fontSize: `${page.fontSize || 16.5}px`,
+                fontFamily: page.fontFamily || undefined,
+                lineHeight: page.lineHeight || undefined,
+                letterSpacing: page.letterSpacing || undefined,
+                "--editor-p-margin": Number(page.lineHeight || 1.75) <= 1.3 ? "2px 0" : "4px 0 10px"
+              }}
               contentEditable
               suppressContentEditableWarning
               role="textbox"
