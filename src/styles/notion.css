@@ -2935,12 +2935,44 @@ html.dark .layout-icon-item.selected {
   background-size: 28px 28px;
 }
 
+/* 메모장 다크 모드 전용 속지 색상 */
+.handwriting-canvas-wrap.hw-dark-paper.paper-blank {
+  background-color: #1c1c1e;
+}
+
+.handwriting-canvas-wrap.hw-dark-paper.paper-lined {
+  background-color: #1c1c1e;
+  background-image: linear-gradient(to bottom, transparent 31px, #2c2c2e 32px);
+  background-size: 100% 32px;
+}
+
+.handwriting-canvas-wrap.hw-dark-paper.paper-grid {
+  background-color: #1c1c1e;
+  background-image:
+    linear-gradient(to right, #2c2c2e 1px, transparent 1px),
+    linear-gradient(to bottom, #2c2c2e 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
 .handwriting-canvas {
   display: block;
   width: 100%;
   height: 100%;
   touch-action: none;
   cursor: crosshair;
+}
+
+/* 진행 중인 한 획을 베지어 곡선으로 렌더링하는 투명 오버레이 캔버스 */
+.handwriting-stroke-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.hw-note-thumb.hw-dark-thumb {
+  background: #1c1c1e;
 }
 
 .handwriting-hint {
@@ -3125,5 +3157,296 @@ html.dark .layout-icon-item.selected {
   }
   .hw-note-thumb {
     height: 72px;
+  }
+}
+
+/* =========================================================
+   라이브러리 월별 달력 필터 & 고밀도 컴팩트 카드 그리드
+   ========================================================= */
+.lib-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.lib-calendar-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.lib-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.lib-cal-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-primary);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.lib-cal-nav-btn:hover {
+  background: var(--bg-hover);
+}
+
+.lib-cal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lib-cal-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lib-cal-month-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-blue);
+  background: rgba(0, 113, 227, 0.1);
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+
+.lib-cal-weekdays,
+.lib-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.lib-cal-weekdays {
+  margin-bottom: 4px;
+}
+
+.lib-cal-weekday {
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+
+.lib-cal-weekday.sun {
+  color: #d92d20;
+}
+
+.lib-cal-weekday.sat {
+  color: #0071e3;
+}
+
+.lib-cal-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 38px;
+  padding: 3px 2px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.lib-cal-cell.empty {
+  cursor: default;
+  pointer-events: none;
+}
+
+.lib-cal-cell:not(.empty):hover {
+  background: var(--bg-hover);
+}
+
+.lib-cal-cell.today {
+  border-color: var(--border-strong);
+  font-weight: 700;
+}
+
+.lib-cal-cell.has-notes {
+  background: var(--bg-subtle);
+}
+
+.lib-cal-cell.selected {
+  background: var(--accent-blue);
+  color: #ffffff;
+  border-color: var(--accent-blue);
+}
+
+.lib-cal-day-num {
+  line-height: 1.1;
+}
+
+.lib-cal-dot-count {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(0, 113, 227, 0.14);
+  color: var(--accent-blue);
+}
+
+.lib-cal-cell.selected .lib-cal-dot-count {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+.lib-cal-footer {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-primary);
+}
+
+.lib-cal-mode-btn {
+  flex: 1;
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-primary);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.lib-cal-mode-btn.active {
+  background: var(--accent-blue);
+  color: #ffffff;
+  border-color: var(--accent-blue);
+}
+
+.lib-main-col {
+  min-width: 0;
+  width: 100%;
+}
+
+.lib-search-row {
+  margin-bottom: 12px;
+}
+
+.lib-search-input {
+  width: 100%;
+  max-width: 380px;
+  font-size: 16px;
+}
+
+@media (min-width: 1024px) {
+  .lib-layout {
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 20px;
+  }
+  .lib-calendar-card {
+    position: sticky;
+    top: 68px;
+  }
+}
+
+.lib-cards-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.lib-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 10px 12px;
+  text-align: left;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.lib-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.lib-card-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.lib-card-icon {
+  flex-shrink: 0;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.lib-card-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-card-space {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-primary);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.lib-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+@media (min-width: 640px) {
+  .lib-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .lib-cards-grid {
+    grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
   }
 }

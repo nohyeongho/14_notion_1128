@@ -4,24 +4,43 @@ import {
   IconChevronRight,
   IconDownload,
   IconEdit,
+  IconMoon,
   IconPenTool,
   IconPlus,
   IconRotateCcw,
+  IconSun,
   IconTrash
 } from "./Icons";
 
-const PEN_COLORS = [
-  { id: "black", label: "검정", color: "#1d1d1f" },
-  { id: "blue", label: "파랑", color: "#0071e3" },
-  { id: "red", label: "빨강", color: "#d92d20" },
-  { id: "green", label: "초록", color: "#248a3d" },
-  { id: "highlighter", label: "형광펜", color: "rgba(255, 226, 102, 0.48)", isHighlighter: true }
+const HW_DARK_KEY = "rea_notion_hw_dark_v1";
+
+const getPenColors = (isDarkNote) => [
+  {
+    id: "ink",
+    label: isDarkNote ? "흰색" : "검정",
+    color: isDarkNote ? "#f5f5f7" : "#1d1d1f"
+  },
+  { id: "blue", label: "파랑", color: isDarkNote ? "#4da3ff" : "#0071e3" },
+  { id: "red", label: "빨강", color: isDarkNote ? "#ff6961" : "#d92d20" },
+  { id: "green", label: "초록", color: isDarkNote ? "#32d74b" : "#248a3d" },
+  {
+    id: "highlighter",
+    label: "형광펜",
+    color: isDarkNote ? "rgba(255, 214, 10, 0.36)" : "rgba(255, 226, 102, 0.45)",
+    isHighlighter: true
+  }
 ];
 
 const PEN_WIDTHS = [
   { id: "thin", label: "얇게", width: 2 },
   { id: "normal", label: "보통", width: 4 },
   { id: "thick", label: "굵게", width: 8 }
+];
+
+// 지우개 크기 2종: 세밀한 수정용(작게)과 넓은 영역 삭제용(크게)을 구분해 제공한다.
+const ERASER_SIZES = [
+  { id: "small", label: "작은 지우개", width: 20 },
+  { id: "large", label: "큰 지우개", width: 52 }
 ];
 
 const PAPER_STYLES = [
@@ -44,15 +63,28 @@ export default function HandwritingNoteView({
   onNotify
 }) {
   const canvasRef = useRef(null);
+  const strokeCanvasRef = useRef(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef(null);
+  const strokePointsRef = useRef([]);
+  const smoothedPressureRef = useRef(0.5);
   const undoStackRef = useRef([]);
 
   const [activeNoteId, setActiveNoteId] = useState(() => notes[0]?.id || null);
   const [title, setTitle] = useState(() => notes[0]?.title || "새 필기 메모");
-  const [penColor, setPenColor] = useState(PEN_COLORS[0]);
+  const [isDarkNote, setIsDarkNote] = useState(() => {
+    if (typeof notes[0]?.darkMode === "boolean") return notes[0].darkMode;
+    try {
+      return localStorage.getItem(HW_DARK_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const penColors = getPenColors(isDarkNote);
+  const [selectedColorId, setSelectedColorId] = useState("ink");
+  const penColor = penColors.find((c) => c.id === selectedColorId) || penColors[0];
   const [penWidth, setPenWidth] = useState(4);
-  const [isEraser, setIsEraser] = useState(false);
+  const [eraserSize, setEraserSize] = useState(null); // null | "small" | "large"
   const [paperStyle, setPaperStyle] = useState(() => notes[0]?.paperStyle || "lined");
   const [penOnlyMode, setPenOnlyMode] = useState(false);
   // 다중 페이지 상태: 기존 단일 dataUrl 노트도 1페이지 배열로 호환 처리한다.
@@ -65,9 +97,10 @@ export default function HandwritingNoteView({
   const pageImagesRef = useRef(pageImages);
   pageImagesRef.current = pageImages;
 
-  // 고해상도 캔버스 초기화 및 선택된 노트 이미지 복원
+  // 고해상도 메인 캔버스 + 스트로크 오버레이 캔버스 초기화 및 선택된 노트 복원
   const initCanvasFromDataUrl = (dataUrl) => {
     const canvas = canvasRef.current;
+    const strokeCanvas = strokeCanvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -77,9 +110,18 @@ export default function HandwritingNoteView({
       canvas.width = targetW;
       canvas.height = targetH;
     }
+    if (strokeCanvas && (strokeCanvas.width !== targetW || strokeCanvas.height !== targetH)) {
+      strokeCanvas.width = targetW;
+      strokeCanvas.height = targetH;
+    }
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, rect.width, rect.height);
+    if (strokeCanvas) {
+      const sCtx = strokeCanvas.getContext("2d");
+      sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sCtx.clearRect(0, 0, rect.width, rect.height);
+    }
     undoStackRef.current = [];
 
     if (dataUrl) {
@@ -104,6 +146,7 @@ export default function HandwritingNoteView({
     if (found) {
       setTitle(found.title || "새 필기 메모");
       setPaperStyle(found.paperStyle || "lined");
+      if (typeof found.darkMode === "boolean") setIsDarkNote(found.darkMode);
     }
   }, [activeNoteId]);
 
@@ -194,42 +237,109 @@ export default function HandwritingNoteView({
   const getLocalPoint = (ev) => {
     const canvas = canvasRef.current;
     const rect = canvas.getBoundingClientRect();
+    const rawPressure = ev.pointerType === "pen" && ev.pressure > 0 ? ev.pressure : 0.5;
+    // 필압 급변을 완화해 삼성노트처럼 자연스러운 굵기 변화를 만든다.
+    const smoothed = smoothedPressureRef.current * 0.72 + rawPressure * 0.28;
+    smoothedPressureRef.current = smoothed;
     return {
       x: ev.clientX - rect.left,
       y: ev.clientY - rect.top,
-      pressure: ev.pointerType === "pen" && ev.pressure > 0 ? ev.pressure : 0.5
+      pressure: smoothed
     };
   };
 
-  const drawSegment = (p1, p2) => {
+  // 지우개는 메인 캔버스에 직접 적용한다.
+  const eraseSegment = (p1, p2) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
+    const matchedEraser = ERASER_SIZES.find((item) => item.id === eraserSize);
     ctx.save();
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-
-    if (isEraser) {
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.strokeStyle = "rgba(0,0,0,1)";
-      ctx.lineWidth = Math.max(14, penWidth * 4);
-    } else if (penColor.isHighlighter) {
-      ctx.globalCompositeOperation = "source-over";
-      ctx.strokeStyle = penColor.color;
-      ctx.lineWidth = Math.max(16, penWidth * 3.5);
-    } else {
-      ctx.globalCompositeOperation = "source-over";
-      ctx.strokeStyle = penColor.color;
-      // S-Pen 필압(0~1)에 따라 선 굵기를 자연스럽게 변화시킨다.
-      const pressureFactor = 0.65 + p2.pressure * 0.85;
-      ctx.lineWidth = Math.max(1, penWidth * pressureFactor);
-    }
-
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.strokeStyle = "rgba(0,0,0,1)";
+    ctx.lineWidth = matchedEraser ? matchedEraser.width : 20;
     ctx.beginPath();
     ctx.moveTo(p1.x, p1.y);
     ctx.lineTo(p2.x, p2.y);
     ctx.stroke();
     ctx.restore();
+  };
+
+  // 2차 베지어 곡선으로 현재 획 전체를 오버레이 캔버스에 매끄럽게 렌더링한다.
+  const renderSmoothStrokeOverlay = () => {
+    const strokeCanvas = strokeCanvasRef.current;
+    if (!strokeCanvas) return;
+    const rect = strokeCanvas.getBoundingClientRect();
+    const ctx = strokeCanvas.getContext("2d");
+    const pts = strokePointsRef.current;
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    if (pts.length === 0) return;
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = penColor.color;
+    ctx.fillStyle = penColor.color;
+
+    if (penColor.isHighlighter) {
+      // 형광펜은 단일 패스로 그려 겹침 얼룩을 완전히 없앤다.
+      ctx.lineWidth = Math.max(16, penWidth * 3.5);
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      if (pts.length === 1) {
+        ctx.lineTo(pts[0].x + 0.1, pts[0].y + 0.1);
+      } else {
+        for (let i = 1; i < pts.length - 1; i++) {
+          const midX = (pts[i].x + pts[i + 1].x) / 2;
+          const midY = (pts[i].y + pts[i + 1].y) / 2;
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+        }
+        const last = pts[pts.length - 1];
+        ctx.lineTo(last.x, last.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // 일반 펜: 중간점 기반 2차 베지어 곡선 + 부드러운 필압 굵기 보간
+    if (pts.length === 1) {
+      const r = Math.max(0.8, (penWidth * (0.65 + pts[0].pressure * 0.85)) / 2);
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    let prevMid = pts[0];
+    for (let i = 1; i < pts.length; i++) {
+      const curr = pts[i];
+      const next = pts[i + 1];
+      const endPoint = next ? { x: (curr.x + next.x) / 2, y: (curr.y + next.y) / 2 } : curr;
+      const pressureFactor = 0.65 + curr.pressure * 0.85;
+      ctx.lineWidth = Math.max(1, penWidth * pressureFactor);
+      ctx.beginPath();
+      ctx.moveTo(prevMid.x, prevMid.y);
+      ctx.quadraticCurveTo(curr.x, curr.y, endPoint.x, endPoint.y);
+      ctx.stroke();
+      prevMid = endPoint;
+    }
+    ctx.restore();
+  };
+
+  // 한 획이 끝나면 오버레이 캔버스 내용을 메인 캔버스에 1회 합성한다.
+  const commitStrokeOverlay = () => {
+    const canvas = canvasRef.current;
+    const strokeCanvas = strokeCanvasRef.current;
+    if (!canvas || !strokeCanvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(strokeCanvas, 0, 0, rect.width, rect.height);
+    const sCtx = strokeCanvas.getContext("2d");
+    sCtx.clearRect(0, 0, rect.width, rect.height);
   };
 
   const handlePointerDown = (e) => {
@@ -238,9 +348,15 @@ export default function HandwritingNoteView({
     canvasRef.current?.setPointerCapture?.(e.pointerId);
     pushUndoSnapshot();
     isDrawingRef.current = true;
+    smoothedPressureRef.current = e.pointerType === "pen" && e.pressure > 0 ? e.pressure : 0.5;
     const pt = getLocalPoint(e);
     lastPointRef.current = pt;
-    drawSegment(pt, { ...pt, x: pt.x + 0.1, y: pt.y + 0.1 });
+    if (eraserSize) {
+      eraseSegment(pt, { ...pt, x: pt.x + 0.1, y: pt.y + 0.1 });
+    } else {
+      strokePointsRef.current = [pt];
+      renderSmoothStrokeOverlay();
+    }
   };
 
   const handlePointerMove = (e) => {
@@ -248,17 +364,36 @@ export default function HandwritingNoteView({
     if (penOnlyMode && e.pointerType !== "pen") return;
     e.preventDefault();
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    let added = false;
     for (const ev of events) {
       const pt = getLocalPoint(ev);
-      if (lastPointRef.current) {
-        drawSegment(lastPointRef.current, pt);
+      if (eraserSize) {
+        if (lastPointRef.current) {
+          eraseSegment(lastPointRef.current, pt);
+        }
+        lastPointRef.current = pt;
+      } else if (lastPointRef.current) {
+        // 1.2px 미만의 미세 손떨림 좌표를 걸러 곡선을 매끄럽게 유지한다.
+        const dx = pt.x - lastPointRef.current.x;
+        const dy = pt.y - lastPointRef.current.y;
+        if (dx * dx + dy * dy >= 1.44) {
+          strokePointsRef.current.push(pt);
+          lastPointRef.current = pt;
+          added = true;
+        }
       }
-      lastPointRef.current = pt;
+    }
+    if (!eraserSize && added) {
+      renderSmoothStrokeOverlay();
     }
   };
 
   const handlePointerUp = (e) => {
     if (!isDrawingRef.current) return;
+    if (!eraserSize && strokePointsRef.current.length > 0) {
+      commitStrokeOverlay();
+      strokePointsRef.current = [];
+    }
     isDrawingRef.current = false;
     lastPointRef.current = null;
     try {
@@ -268,7 +403,7 @@ export default function HandwritingNoteView({
     }
   };
 
-  // 투명 캔버스와 흰색 배경을 합성해 깔끔한 PNG DataURL을 만든다.
+  // 투명 캔버스와 현재 노트 배경(라이트/다크)을 합성해 PNG DataURL을 만든다.
   const exportCompositeDataUrl = () => {
     const canvas = canvasRef.current;
     if (!canvas) return "";
@@ -276,18 +411,19 @@ export default function HandwritingNoteView({
     out.width = canvas.width;
     out.height = canvas.height;
     const ctx = out.getContext("2d");
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = isDarkNote ? "#1c1c1e" : "#ffffff";
     ctx.fillRect(0, 0, out.width, out.height);
     ctx.drawImage(canvas, 0, 0);
     return out.toDataURL("image/png");
   };
 
-  // 전체 페이지를 흰색 배경과 합성해 Notion 페이지 내보내기용 이미지 배열을 만든다.
+  // 전체 페이지를 현재 노트 배경(라이트/다크)과 합성해 Notion 페이지 내보내기용 이미지 배열을 만든다.
   const exportAllCompositePages = async () => {
     const committed = commitCurrentCanvasToPages();
     const canvas = canvasRef.current;
     const w = canvas?.width || 800;
     const h = canvas?.height || 600;
+    const bgColor = isDarkNote ? "#1c1c1e" : "#ffffff";
 
     const results = await Promise.all(
       committed.map(
@@ -297,7 +433,7 @@ export default function HandwritingNoteView({
             out.width = w;
             out.height = h;
             const ctx = out.getContext("2d");
-            ctx.fillStyle = "#ffffff";
+            ctx.fillStyle = bgColor;
             ctx.fillRect(0, 0, w, h);
             if (!rawUrl) {
               resolve(out.toDataURL("image/png"));
@@ -322,11 +458,23 @@ export default function HandwritingNoteView({
       id: activeNoteId,
       title: title.trim() || "새 필기 메모",
       paperStyle,
+      darkMode: isDarkNote,
       pages: committed,
       dataUrl: committed[0] || ""
     });
     if (savedId) setActiveNoteId(savedId);
     onNotify?.(`필기 메모(${committed.length}페이지)를 저장했습니다.`);
+  };
+
+  const handleToggleDarkNote = () => {
+    const next = !isDarkNote;
+    setIsDarkNote(next);
+    try {
+      localStorage.setItem(HW_DARK_KEY, String(next));
+    } catch {
+      // 로컬 저장 실패 시 무시
+    }
+    onNotify?.(next ? "메모장 다크 모드를 켰습니다." : "메모장 라이트 모드로 전환했습니다.");
   };
 
   const handleNewNote = () => {
@@ -379,28 +527,32 @@ export default function HandwritingNoteView({
       {/* S-Pen · 터치 필기 도구 모음 */}
       <div className="handwriting-toolbar" role="toolbar" aria-label="필기 도구">
         <div className="hw-tool-group">
-          {PEN_COLORS.map((c) => (
+          {penColors.map((c) => (
             <button
               key={c.id}
               type="button"
-              className={`hw-color-btn ${!isEraser && penColor.id === c.id ? "active" : ""}`}
+              className={`hw-color-btn ${!eraserSize && selectedColorId === c.id ? "active" : ""}`}
               title={c.label}
               aria-label={c.label}
               style={{ background: c.color }}
               onClick={() => {
-                setIsEraser(false);
-                setPenColor(c);
+                setEraserSize(null);
+                setSelectedColorId(c.id);
               }}
             />
           ))}
-          <button
-            type="button"
-            className={`format-btn ${isEraser ? "hw-btn-active" : ""}`}
-            onClick={() => setIsEraser((v) => !v)}
-            title="지우개"
-          >
-            지우개
-          </button>
+          {ERASER_SIZES.map((er) => (
+            <button
+              key={er.id}
+              type="button"
+              className={`format-btn ${eraserSize === er.id ? "hw-btn-active" : ""}`}
+              onClick={() => setEraserSize((prev) => (prev === er.id ? null : er.id))}
+              title={`${er.label} (${er.width}px)`}
+              aria-pressed={eraserSize === er.id}
+            >
+              {er.label}
+            </button>
+          ))}
         </div>
 
         <div className="hw-tool-group">
@@ -430,6 +582,16 @@ export default function HandwritingNoteView({
         </div>
 
         <div className="hw-tool-group">
+          <button
+            type="button"
+            className={`format-btn ${isDarkNote ? "hw-btn-active" : ""}`}
+            onClick={handleToggleDarkNote}
+            aria-pressed={isDarkNote}
+            title="메모장 다크/라이트 모드 전환"
+          >
+            {isDarkNote ? <IconSun width={15} height={15} /> : <IconMoon width={15} height={15} />}
+            <span style={{ marginLeft: "4px" }}>{isDarkNote ? "라이트 노트" : "다크 노트"}</span>
+          </button>
           <button
             type="button"
             className={`format-btn ${penOnlyMode ? "hw-btn-active" : ""}`}
@@ -523,8 +685,8 @@ export default function HandwritingNoteView({
         </div>
       </div>
 
-      {/* 필기 캔버스 영역 */}
-      <div className={`handwriting-canvas-wrap paper-${paperStyle}`}>
+      {/* 필기 캔버스 영역 (메인 캔버스 + 부드러운 획 오버레이 캔버스) */}
+      <div className={`handwriting-canvas-wrap paper-${paperStyle} ${isDarkNote ? "hw-dark-paper" : ""}`}>
         <canvas
           ref={canvasRef}
           className="handwriting-canvas"
@@ -532,6 +694,11 @@ export default function HandwritingNoteView({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+        />
+        <canvas
+          ref={strokeCanvasRef}
+          className="handwriting-stroke-canvas"
+          aria-hidden="true"
         />
       </div>
 
@@ -574,7 +741,7 @@ export default function HandwritingNoteView({
                   <img
                     src={n.dataUrl}
                     alt={n.title}
-                    className="hw-note-thumb"
+                    className={`hw-note-thumb ${n.darkMode ? "hw-dark-thumb" : ""}`}
                   />
                 )}
                 <div style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>

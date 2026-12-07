@@ -539,7 +539,7 @@ export default function App() {
     }
   };
 
-  const handleSaveHandwritingNote = ({ id, title, paperStyle, pages: notePages, dataUrl }) => {
+  const handleSaveHandwritingNote = ({ id, title, paperStyle, darkMode, pages: notePages, dataUrl }) => {
     const nowStr = formatNowDateTime();
     const noteId = id || `hw_${Date.now()}`;
     const normalizedPages =
@@ -550,7 +550,15 @@ export default function App() {
       if (exists) {
         return prev.map((n) =>
           n.id === noteId
-            ? { ...n, title, paperStyle, pages: normalizedPages, dataUrl: thumbUrl, updatedAt: nowStr }
+            ? {
+                ...n,
+                title,
+                paperStyle,
+                darkMode: Boolean(darkMode),
+                pages: normalizedPages,
+                dataUrl: thumbUrl,
+                updatedAt: nowStr
+              }
             : n
         );
       }
@@ -559,6 +567,7 @@ export default function App() {
           id: noteId,
           title,
           paperStyle,
+          darkMode: Boolean(darkMode),
           pages: normalizedPages,
           dataUrl: thumbUrl,
           createdAt: nowStr,

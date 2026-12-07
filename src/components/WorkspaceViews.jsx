@@ -1,9 +1,11 @@
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { deriveCreatedAt, PAGE_TEMPLATES } from "../data/initialData";
 import {
   IconCalendar,
   IconChat,
   IconCheckSquare,
+  IconChevronLeft,
+  IconChevronRight,
   IconDownload,
   IconEdit,
   IconHome,
@@ -255,11 +257,97 @@ export function MeetingsView({ events, onCreateMeetingNote }) {
   );
 }
 
+// 페이지의 최종 수정일 또는 생성일에서 YYYY-MM-DD 날짜 키를 추출한다.
+function extractPageDateKey(page) {
+  const candidates = [page.updatedAt, deriveCreatedAt(page)];
+  for (const text of candidates) {
+    const match = String(text || "").match(/(\d{4})-(\d{2})-(\d{2})/);
+    if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  }
+  return "";
+}
+
+function extractPageMonthKey(page) {
+  const dateKey = extractPageDateKey(page);
+  if (dateKey) return dateKey.slice(0, 7);
+  const candidates = [page.updatedAt, deriveCreatedAt(page)];
+  for (const text of candidates) {
+    const match = String(text || "").match(/(\d{4})-(\d{2})/);
+    if (match) return `${match[1]}-${match[2]}`;
+  }
+  return "legacy";
+}
+
+function buildCalendarDays(year, monthIndex) {
+  const firstDayOfWeek = new Date(year, monthIndex, 1).getDay();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < firstDayOfWeek; i++) {
+    cells.push(null);
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const mm = String(monthIndex + 1).padStart(2, "0");
+    const dd = String(d).padStart(2, "0");
+    cells.push({ day: d, dateKey: `${year}-${mm}-${dd}` });
+  }
+  return cells;
+}
+
+const WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"];
+
 export function LibraryView({ pages, onNavigate, onApplyTemplate, onExportData, onImportData }) {
   const [filterText, setFilterText] = useState("");
+  const now = new Date();
+  const [calYear, setCalYear] = useState(() => now.getFullYear());
+  const [calMonthIdx, setCalMonthIdx] = useState(() => now.getMonth()); // 0~11
+  const [filterMode, setFilterMode] = useState("month"); // "all" | "month" | "day"
+  const [selectedDateKey, setSelectedDateKey] = useState("");
   const fileInputRef = useRef(null);
 
+  const currentMonthKey = `${calYear}-${String(calMonthIdx + 1).padStart(2, "0")}`;
+
+  // 날짜별·월별 문서 개수 집계 (달력 날짜 칸에 배지 표시용)
+  const { dateCountMap, monthCountMap } = useMemo(() => {
+    const dMap = new Map();
+    const mMap = new Map();
+    for (const p of pages) {
+      const dKey = extractPageDateKey(p);
+      if (dKey) dMap.set(dKey, (dMap.get(dKey) || 0) + 1);
+      const mKey = extractPageMonthKey(p);
+      mMap.set(mKey, (mMap.get(mKey) || 0) + 1);
+    }
+    return { dateCountMap: dMap, monthCountMap: mMap };
+  }, [pages]);
+
+  const calendarCells = useMemo(
+    () => buildCalendarDays(calYear, calMonthIdx),
+    [calYear, calMonthIdx]
+  );
+
+  const handleMoveMonth = (delta) => {
+    const next = new Date(calYear, calMonthIdx + delta, 1);
+    setCalYear(next.getFullYear());
+    setCalMonthIdx(next.getMonth());
+    setSelectedDateKey("");
+    setFilterMode("month");
+  };
+
+  const handleSelectDate = (dateKey) => {
+    if (filterMode === "day" && selectedDateKey === dateKey) {
+      setSelectedDateKey("");
+      setFilterMode("month");
+    } else {
+      setSelectedDateKey(dateKey);
+      setFilterMode("day");
+    }
+  };
+
   const filtered = pages.filter((p) => {
+    if (filterMode === "day" && selectedDateKey) {
+      if (extractPageDateKey(p) !== selectedDateKey) return false;
+    } else if (filterMode === "month") {
+      if (extractPageMonthKey(p) !== currentMonthKey) return false;
+    }
     const q = filterText.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -275,16 +363,23 @@ export function LibraryView({ pages, onNavigate, onApplyTemplate, onExportData, 
     e.target.value = "";
   };
 
+  const listHeading =
+    filterMode === "day" && selectedDateKey
+      ? `${selectedDateKey} 문서 (${filtered.length})`
+      : filterMode === "month"
+      ? `${calYear}년 ${calMonthIdx + 1}월 문서 (${filtered.length})`
+      : `전체 페이지 (${filtered.length})`;
+
   return (
     <section>
-      <div className="page-title-row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+      <div className="page-title-row" style={{ justifyContent: "space-between", flexWrap: "wrap", marginBottom: "12px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           <span className="page-icon" aria-hidden="true">
             <IconLibrary width={20} height={20} />
           </span>
           <h1 className="page-title">라이브러리</h1>
         </div>
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
           <button type="button" className="starter-chip" onClick={onExportData}>
             <IconDownload width={15} height={15} />
             <span>JSON 백업</span>
@@ -307,40 +402,142 @@ export function LibraryView({ pages, onNavigate, onApplyTemplate, onExportData, 
         </div>
       </div>
 
-      <div style={{ marginBottom: "18px" }}>
-        <input
-          type="search"
-          className="control-input"
-          style={{ width: "100%", maxWidth: "380px" }}
-          placeholder="라이브러리 내 문서 제목·본문 검색..."
-          value={filterText}
-          onChange={(e) => setFilterText(e.target.value)}
-        />
-      </div>
+      {/* 데스크톱 2단(좌: 월별 달력, 우: 검색 + 컴팩트 문서 목록) / 모바일 상하 배치 */}
+      <div className="lib-layout">
+        <aside className="lib-calendar-card" aria-label="월별 달력 필터">
+          <div className="lib-cal-header">
+            <button
+              type="button"
+              className="lib-cal-nav-btn"
+              onClick={() => handleMoveMonth(-1)}
+              aria-label="이전 달"
+            >
+              <IconChevronLeft width={16} height={16} />
+            </button>
+            <div className="lib-cal-title-wrap">
+              <strong className="lib-cal-title">
+                {calYear}년 {calMonthIdx + 1}월
+              </strong>
+              <span className="lib-cal-month-count">
+                {monthCountMap.get(currentMonthKey) || 0}건
+              </span>
+            </div>
+            <button
+              type="button"
+              className="lib-cal-nav-btn"
+              onClick={() => handleMoveMonth(1)}
+              aria-label="다음 달"
+            >
+              <IconChevronRight width={16} height={16} />
+            </button>
+          </div>
 
-      <h2 style={{ fontSize: "15px", color: "var(--text-muted)", marginBottom: "12px" }}>
-        전체 페이지 ({filtered.length})
-      </h2>
-      <div className="cards-grid" style={{ marginBottom: "28px" }}>
-        {filtered.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            className="card-box"
-            style={{ textAlign: "left" }}
-            onClick={() => onNavigate({ type: "page", id: p.id })}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 600 }}>
-              <span>{p.icon || "📄"}</span>
-              <span>{p.title || "새 페이지"}</span>
+          <div className="lib-cal-weekdays">
+            {WEEKDAY_LABELS.map((wd, idx) => (
+              <span
+                key={wd}
+                className={`lib-cal-weekday ${idx === 0 ? "sun" : idx === 6 ? "sat" : ""}`}
+              >
+                {wd}
+              </span>
+            ))}
+          </div>
+
+          <div className="lib-cal-grid">
+            {calendarCells.map((cell, idx) => {
+              if (!cell) {
+                return <span key={`empty_${idx}`} className="lib-cal-cell empty" aria-hidden="true" />;
+              }
+              const count = dateCountMap.get(cell.dateKey) || 0;
+              const isSelected = filterMode === "day" && selectedDateKey === cell.dateKey;
+              const isToday =
+                cell.dateKey ===
+                `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+                  now.getDate()
+                ).padStart(2, "0")}`;
+              return (
+                <button
+                  key={cell.dateKey}
+                  type="button"
+                  className={`lib-cal-cell ${count > 0 ? "has-notes" : ""} ${
+                    isSelected ? "selected" : ""
+                  } ${isToday ? "today" : ""}`}
+                  onClick={() => handleSelectDate(cell.dateKey)}
+                  title={`${cell.dateKey} (${count}건)`}
+                >
+                  <span className="lib-cal-day-num">{cell.day}</span>
+                  {count > 0 && <span className="lib-cal-dot-count">{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="lib-cal-footer">
+            <button
+              type="button"
+              className={`lib-cal-mode-btn ${filterMode === "month" ? "active" : ""}`}
+              onClick={() => {
+                setSelectedDateKey("");
+                setFilterMode("month");
+              }}
+            >
+              이번 달만
+            </button>
+            <button
+              type="button"
+              className={`lib-cal-mode-btn ${filterMode === "all" ? "active" : ""}`}
+              onClick={() => {
+                setSelectedDateKey("");
+                setFilterMode("all");
+              }}
+            >
+              전체 ({pages.length})
+            </button>
+          </div>
+        </aside>
+
+        <div className="lib-main-col">
+          <div className="lib-search-row">
+            <input
+              type="search"
+              className="control-input lib-search-input"
+              placeholder="라이브러리 내 문서 제목·본문 검색..."
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+            />
+          </div>
+
+          <h2 style={{ fontSize: "14px", color: "var(--text-muted)", marginBottom: "8px" }}>
+            {listHeading}
+          </h2>
+          {filtered.length === 0 ? (
+            <div className="card-box" style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "20px" }}>
+              선택한 날짜·월 조건에 맞는 문서가 없습니다.
             </div>
-            <div style={{ fontSize: "13px", color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: "2px" }}>
-              <span>{p.space}</span>
-              <span>최초 입력: {deriveCreatedAt(p)}</span>
-              <span>최종 수정: {p.updatedAt || "기록 없음"}</span>
+          ) : (
+            <div className="lib-cards-grid" style={{ marginBottom: "22px" }}>
+              {filtered.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="lib-card"
+                  onClick={() => onNavigate({ type: "page", id: p.id })}
+                >
+                  <div className="lib-card-top">
+                    <span className="lib-card-icon">{p.icon || "📄"}</span>
+                    <span className="lib-card-title">{p.title || "새 페이지"}</span>
+                    <span className="lib-card-space">{p.space}</span>
+                  </div>
+                  <div className="lib-card-meta">
+                    <span>수정 {p.updatedAt || "기록 없음"}</span>
+                    <span>·</span>
+                    <span>입력 {deriveCreatedAt(p)}</span>
+                  </div>
+                </button>
+              ))}
             </div>
-          </button>
-        ))}
+          )}
+        </div>
       </div>
 
       <h2 style={{ fontSize: "15px", color: "var(--text-muted)", marginBottom: "12px" }}>
