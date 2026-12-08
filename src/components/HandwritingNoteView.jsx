@@ -8,11 +8,24 @@ import {
   IconPenTool,
   IconPlus,
   IconRotateCcw,
+  IconRotateCw,
   IconSun,
   IconTrash
 } from "./Icons";
 
 const HW_DARK_KEY = "rea_notion_hw_dark_v1";
+const HW_DRAFT_KEY = "rea_notion_hw_draft_v1";
+
+function readHwDraft() {
+  try {
+    const raw = localStorage.getItem(HW_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 const getPenColors = (isDarkNote) => [
   {
@@ -65,14 +78,23 @@ export default function HandwritingNoteView({
   const canvasRef = useRef(null);
   const strokeCanvasRef = useRef(null);
   const isDrawingRef = useRef(false);
+  const activePointerIdRef = useRef(null);
   const lastPointRef = useRef(null);
   const strokePointsRef = useRef([]);
   const smoothedPressureRef = useRef(0.5);
   const undoStackRef = useRef([]);
+  const redoStackRef = useRef([]);
+  const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
 
-  const [activeNoteId, setActiveNoteId] = useState(() => notes[0]?.id || null);
-  const [title, setTitle] = useState(() => notes[0]?.title || "새 필기 메모");
+  const initialDraftRef = useRef(readHwDraft());
+  const draft = initialDraftRef.current;
+
+  const [activeNoteId, setActiveNoteId] = useState(() =>
+    draft ? draft.activeNoteId ?? null : notes[0]?.id || null
+  );
+  const [title, setTitle] = useState(() => draft?.title || notes[0]?.title || "새 필기 메모");
   const [isDarkNote, setIsDarkNote] = useState(() => {
+    if (typeof draft?.darkMode === "boolean") return draft.darkMode;
     if (typeof notes[0]?.darkMode === "boolean") return notes[0].darkMode;
     try {
       return localStorage.getItem(HW_DARK_KEY) === "true";
@@ -85,15 +107,21 @@ export default function HandwritingNoteView({
   const penColor = penColors.find((c) => c.id === selectedColorId) || penColors[0];
   const [penWidth, setPenWidth] = useState(4);
   const [eraserSize, setEraserSize] = useState(null); // null | "small" | "large"
-  const [paperStyle, setPaperStyle] = useState(() => notes[0]?.paperStyle || "lined");
+  const [paperStyle, setPaperStyle] = useState(
+    () => draft?.paperStyle || notes[0]?.paperStyle || "lined"
+  );
   const [penOnlyMode, setPenOnlyMode] = useState(false);
-  // 다중 페이지 상태: 기존 단일 dataUrl 노트도 1페이지 배열로 호환 처리한다.
+  // 다중 페이지 상태: 임시 기억(draft)이 있으면 우선 복원하고, 기존 단일 dataUrl 노트도 1페이지 배열로 호환 처리한다.
   const [pageImages, setPageImages] = useState(() => {
+    if (Array.isArray(draft?.pages) && draft.pages.length > 0) return draft.pages;
     const first = notes[0];
     if (Array.isArray(first?.pages) && first.pages.length > 0) return first.pages;
     return [first?.dataUrl || ""];
   });
-  const [currentPageIdx, setCurrentPageIdx] = useState(0);
+  const [currentPageIdx, setCurrentPageIdx] = useState(() => {
+    const idx = Number(draft?.currentPageIdx || 0);
+    return Number.isInteger(idx) && idx >= 0 ? idx : 0;
+  });
   const pageImagesRef = useRef(pageImages);
   pageImagesRef.current = pageImages;
 
@@ -123,6 +151,8 @@ export default function HandwritingNoteView({
       sCtx.clearRect(0, 0, rect.width, rect.height);
     }
     undoStackRef.current = [];
+    redoStackRef.current = [];
+    setHistoryMeta({ canUndo: false, canRedo: false });
 
     if (dataUrl) {
       const img = new Image();
@@ -133,7 +163,60 @@ export default function HandwritingNoteView({
     }
   };
 
+  // '필기 저장' 전이라도 창이 내려가거나 이동할 때 잃어버리지 않도록 로컬 임시 기억에 저장한다.
+  const persistHwDraft = (pagesOverride, pageIdxOverride) => {
+    const canvas = canvasRef.current;
+    const targetIdx = typeof pageIdxOverride === "number" ? pageIdxOverride : currentPageIdx;
+    const nextPages = pagesOverride ? [...pagesOverride] : [...pageImagesRef.current];
+    if (!pagesOverride && canvas) {
+      try {
+        nextPages[targetIdx] = canvas.toDataURL("image/png");
+      } catch {
+        // 캔버스 직렬화 실패 시 기존 페이지 유지
+      }
+    }
+    const payload = {
+      activeNoteId,
+      title,
+      paperStyle,
+      darkMode: isDarkNote,
+      currentPageIdx: targetIdx,
+      pages: nextPages
+    };
+    try {
+      localStorage.setItem(HW_DRAFT_KEY, JSON.stringify(payload));
+    } catch {
+      // 용량 초과 시 현재 보고 있는 페이지 1장만 임시 저장 시도
+      try {
+        localStorage.setItem(
+          HW_DRAFT_KEY,
+          JSON.stringify({
+            ...payload,
+            currentPageIdx: 0,
+            pages: [nextPages[targetIdx] || ""]
+          })
+        );
+      } catch {
+        // 저장 불가 시 무시
+      }
+    }
+  };
+
+  const clearHwDraft = () => {
+    try {
+      localStorage.removeItem(HW_DRAFT_KEY);
+    } catch {
+      // 무시
+    }
+  };
+
   useEffect(() => {
+    if (initialDraftRef.current) {
+      const targetIdx = Math.min(currentPageIdx, Math.max(0, pageImagesRef.current.length - 1));
+      initCanvasFromDataUrl(pageImagesRef.current[targetIdx] || "");
+      initialDraftRef.current = null;
+      return;
+    }
     const found = notes.find((n) => n.id === activeNoteId);
     const initialPages =
       Array.isArray(found?.pages) && found.pages.length > 0
@@ -149,6 +232,17 @@ export default function HandwritingNoteView({
       if (typeof found.darkMode === "boolean") setIsDarkNote(found.darkMode);
     }
   }, [activeNoteId]);
+
+  // 창이 백그라운드로 내려갈 때 현재 필기 상태를 즉시 임시 기억한다.
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        persistHwDraft();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  });
 
   // 페이지 전환·추가·저장 전에 현재 캔버스 내용을 해당 페이지 슬롯에 반영한다.
   const commitCurrentCanvasToPages = () => {
@@ -195,23 +289,14 @@ export default function HandwritingNoteView({
     onNotify?.(`${currentPageIdx + 1}페이지를 삭제했습니다.`);
   };
 
-  const pushUndoSnapshot = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    try {
-      const snap = canvas.toDataURL("image/png");
-      undoStackRef.current = [...undoStackRef.current.slice(-24), snap];
-    } catch {
-      // 캔버스 스냅샷 실패 시 무시
-    }
+  const syncHwHistoryMeta = () => {
+    setHistoryMeta({
+      canUndo: undoStackRef.current.length > 0,
+      canRedo: redoStackRef.current.length > 0
+    });
   };
 
-  const handleUndo = () => {
-    const prevSnap = undoStackRef.current.pop();
-    if (!prevSnap) {
-      onNotify?.("더 이상 되돌릴 필기 내역이 없습니다.");
-      return;
-    }
+  const restoreCanvasSnapshot = (snapUrl) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -221,7 +306,58 @@ export default function HandwritingNoteView({
       ctx.clearRect(0, 0, rect.width, rect.height);
       ctx.drawImage(img, 0, 0, rect.width, rect.height);
     };
-    img.src = prevSnap;
+    img.src = snapUrl;
+  };
+
+  const pushUndoSnapshot = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    try {
+      const snap = canvas.toDataURL("image/png");
+      undoStackRef.current = [...undoStackRef.current.slice(-24), snap];
+      redoStackRef.current = [];
+      syncHwHistoryMeta();
+    } catch {
+      // 캔버스 스냅샷 실패 시 무시
+    }
+  };
+
+  const handleUndo = () => {
+    const prevSnap = undoStackRef.current.pop();
+    if (!prevSnap) {
+      onNotify?.("더 이상 되돌릴 필기 내역이 없습니다.");
+      syncHwHistoryMeta();
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (canvas) {
+      try {
+        redoStackRef.current = [...redoStackRef.current.slice(-24), canvas.toDataURL("image/png")];
+      } catch {
+        // 스냅샷 실패 시 무시
+      }
+    }
+    restoreCanvasSnapshot(prevSnap);
+    syncHwHistoryMeta();
+  };
+
+  const handleRedo = () => {
+    const nextSnap = redoStackRef.current.pop();
+    if (!nextSnap) {
+      onNotify?.("다시 실행할 필기 내역이 없습니다.");
+      syncHwHistoryMeta();
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (canvas) {
+      try {
+        undoStackRef.current = [...undoStackRef.current.slice(-24), canvas.toDataURL("image/png")];
+      } catch {
+        // 스냅샷 실패 시 무시
+      }
+    }
+    restoreCanvasSnapshot(nextSnap);
+    syncHwHistoryMeta();
   };
 
   const handleClear = () => {
@@ -344,7 +480,12 @@ export default function HandwritingNoteView({
 
   const handlePointerDown = (e) => {
     if (penOnlyMode && e.pointerType !== "pen") return;
+    // 멀티터치(두 손가락 이상 동시 터치) 시 두 지점이 선으로 이어지는 것을 막기 위해 첫 포인터만 추적한다.
+    if (isDrawingRef.current && activePointerIdRef.current !== null && activePointerIdRef.current !== e.pointerId) {
+      return;
+    }
     e.preventDefault();
+    activePointerIdRef.current = e.pointerId;
     canvasRef.current?.setPointerCapture?.(e.pointerId);
     pushUndoSnapshot();
     isDrawingRef.current = true;
@@ -360,7 +501,7 @@ export default function HandwritingNoteView({
   };
 
   const handlePointerMove = (e) => {
-    if (!isDrawingRef.current) return;
+    if (!isDrawingRef.current || e.pointerId !== activePointerIdRef.current) return;
     if (penOnlyMode && e.pointerType !== "pen") return;
     e.preventDefault();
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
@@ -389,13 +530,15 @@ export default function HandwritingNoteView({
   };
 
   const handlePointerUp = (e) => {
-    if (!isDrawingRef.current) return;
+    if (!isDrawingRef.current || e.pointerId !== activePointerIdRef.current) return;
     if (!eraserSize && strokePointsRef.current.length > 0) {
       commitStrokeOverlay();
       strokePointsRef.current = [];
     }
     isDrawingRef.current = false;
+    activePointerIdRef.current = null;
     lastPointRef.current = null;
+    persistHwDraft();
     try {
       canvasRef.current?.releasePointerCapture?.(e.pointerId);
     } catch {
@@ -463,6 +606,7 @@ export default function HandwritingNoteView({
       dataUrl: committed[0] || ""
     });
     if (savedId) setActiveNoteId(savedId);
+    clearHwDraft();
     onNotify?.(`필기 메모(${committed.length}페이지)를 저장했습니다.`);
   };
 
@@ -478,6 +622,7 @@ export default function HandwritingNoteView({
   };
 
   const handleNewNote = () => {
+    clearHwDraft();
     setActiveNoteId(null);
     setTitle("새 필기 메모");
     setPageImages([""]);
@@ -604,8 +749,25 @@ export default function HandwritingNoteView({
           >
             {penOnlyMode ? "✒️ S-Pen 전용" : "✋ 펜+터치"}
           </button>
-          <button type="button" className="format-btn" onClick={handleUndo} title="실행 취소">
+          <button
+            type="button"
+            className="format-btn"
+            onClick={handleUndo}
+            disabled={!historyMeta.canUndo}
+            title="이전으로 되돌리기"
+            aria-label="이전으로 되돌리기"
+          >
             <IconRotateCcw width={15} height={15} />
+          </button>
+          <button
+            type="button"
+            className="format-btn"
+            onClick={handleRedo}
+            disabled={!historyMeta.canRedo}
+            title="앞으로 되돌리기"
+            aria-label="앞으로 되돌리기"
+          >
+            <IconRotateCw width={15} height={15} />
           </button>
           <button type="button" className="format-btn" onClick={handleClear} title="전체 지우기">
             <IconTrash width={15} height={15} />

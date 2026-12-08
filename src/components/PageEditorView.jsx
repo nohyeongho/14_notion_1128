@@ -20,6 +20,8 @@ import {
   IconMic,
   IconMoreHorizontal,
   IconPlus,
+  IconRotateCcw,
+  IconRotateCw,
   IconSearch,
   IconSliders,
   IconSmile,
@@ -249,6 +251,11 @@ export default function PageEditorView({
   const [showCellShading, setShowCellShading] = useState(false);
   const [showBorderMenu, setShowBorderMenu] = useState(false);
   const tableSortAscRef = useRef(true);
+  // 본문 에디터 Undo / Redo 히스토리 스택 (HTML 스냅샷 기반)
+  const historyStackRef = useRef([]);
+  const historyIndexRef = useRef(-1);
+  const historyDebounceRef = useRef(null);
+  const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
   // 선택된 텍스트의 현재 계산된 스타일을 툴바 드롭다운에 반영하기 위한 상태
   const [toolbarStyleState, setToolbarStyleState] = useState({
     fontSize: "",
@@ -305,7 +312,12 @@ export default function PageEditorView({
     if (!page || page.inlineDb || !editorRef.current) return;
     const initialHtml =
       typeof page.htmlContent === "string" ? page.htmlContent : blocksToHtml(page.blocks);
-    editorRef.current.innerHTML = sanitizeRichHtml(initialHtml);
+    const cleanHtml = sanitizeRichHtml(initialHtml);
+    editorRef.current.innerHTML = cleanHtml;
+    clearTimeout(historyDebounceRef.current);
+    historyStackRef.current = [cleanHtml];
+    historyIndexRef.current = 0;
+    setHistoryMeta({ canUndo: false, canRedo: false });
   }, [page?.id, Boolean(page?.inlineDb)]);
 
   if (!page) {
@@ -316,10 +328,77 @@ export default function PageEditorView({
     );
   }
 
-  const syncEditorContent = () => {
+  const updateEditorHistoryMeta = () => {
+    setHistoryMeta({
+      canUndo: historyIndexRef.current > 0,
+      canRedo: historyIndexRef.current >= 0 && historyIndexRef.current < historyStackRef.current.length - 1
+    });
+  };
+
+  const commitEditorSnapshot = (htmlContent) => {
+    const stack = historyStackRef.current;
+    const idx = historyIndexRef.current;
+    if (idx >= 0 && stack[idx] === htmlContent) return;
+    const nextStack = [...stack.slice(0, idx + 1), htmlContent].slice(-60);
+    historyStackRef.current = nextStack;
+    historyIndexRef.current = nextStack.length - 1;
+    updateEditorHistoryMeta();
+  };
+
+  const recordEditorHistory = (htmlContent, immediate = false) => {
+    clearTimeout(historyDebounceRef.current);
+    if (immediate) {
+      commitEditorSnapshot(htmlContent);
+      return;
+    }
+    historyDebounceRef.current = setTimeout(() => {
+      commitEditorSnapshot(htmlContent);
+    }, 350);
+  };
+
+  const applyEditorHistoryIndex = (targetIdx) => {
+    if (!editorRef.current) return;
+    const targetHtml = historyStackRef.current[targetIdx];
+    if (typeof targetHtml !== "string") return;
+    historyIndexRef.current = targetIdx;
+    editorRef.current.innerHTML = targetHtml;
+    const plainText = (editorRef.current.innerText || "").trim();
+    onUpdatePage(page.id, {
+      htmlContent: targetHtml,
+      plainText,
+      updatedAt: "방금 자동 저장됨"
+    });
+    updateEditorHistoryMeta();
+    editorRef.current.focus();
+  };
+
+  const handleEditorUndo = () => {
+    clearTimeout(historyDebounceRef.current);
+    if (editorRef.current) {
+      const currentHtml = sanitizeRichHtml(editorRef.current.innerHTML);
+      commitEditorSnapshot(currentHtml);
+    }
+    if (historyIndexRef.current <= 0) {
+      onNotify?.("더 이상 되돌릴 내역이 없습니다.");
+      return;
+    }
+    applyEditorHistoryIndex(historyIndexRef.current - 1);
+  };
+
+  const handleEditorRedo = () => {
+    clearTimeout(historyDebounceRef.current);
+    if (historyIndexRef.current >= historyStackRef.current.length - 1) {
+      onNotify?.("다시 실행할 내역이 없습니다.");
+      return;
+    }
+    applyEditorHistoryIndex(historyIndexRef.current + 1);
+  };
+
+  const syncEditorContent = (immediateHistory = false) => {
     if (!editorRef.current) return;
     const htmlContent = sanitizeRichHtml(editorRef.current.innerHTML);
     const plainText = (editorRef.current.innerText || "").trim();
+    recordEditorHistory(htmlContent, immediateHistory === true);
     onUpdatePage(page.id, {
       htmlContent,
       plainText,
@@ -1289,8 +1368,34 @@ export default function PageEditorView({
       {!page.inlineDb && (
         <>
           <div className={`editor-sticky-dock ${isToolbarPinned ? "pinned" : ""}`}>
-            {/* 미니 서식 툴바: 마우스/터치로 굵게·제목·목록·형광펜·표 삽입·글꼴·간격 적용 */}
+            {/* 미니 서식 툴바: 되돌리기/다시실행·굵게·제목·목록·형광펜·표 삽입·글꼴·간격 적용 */}
             <div className="format-toolbar" role="toolbar" aria-label="텍스트 서식">
+              <button
+                type="button"
+                className="format-btn"
+                title="이전으로 되돌리기 (Ctrl+Z)"
+                aria-label="이전으로 되돌리기"
+                disabled={!historyMeta.canUndo}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  handleEditorUndo();
+                }}
+              >
+                <IconRotateCcw width={15} height={15} />
+              </button>
+              <button
+                type="button"
+                className="format-btn"
+                title="앞으로 되돌리기 (Ctrl+Y)"
+                aria-label="앞으로 되돌리기"
+                disabled={!historyMeta.canRedo}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  handleEditorRedo();
+                }}
+              >
+                <IconRotateCw width={15} height={15} />
+              </button>
             {[
               { label: "B", title: "굵게", fn: () => document.execCommand("bold") },
               { label: "I", title: "기울임", fn: () => document.execCommand("italic") },
@@ -1310,7 +1415,7 @@ export default function PageEditorView({
                   e.preventDefault();
                   editorRef.current?.focus();
                   btn.fn();
-                  syncEditorContent();
+                  syncEditorContent(true);
                 }}
               >
                 {btn.label}
@@ -1642,6 +1747,19 @@ export default function PageEditorView({
                 updateActiveTableCell();
               }}
               onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && !e.nativeEvent?.isComposing) {
+                  const key = e.key.toLowerCase();
+                  if (key === "z" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleEditorUndo();
+                    return;
+                  }
+                  if ((key === "z" && e.shiftKey) || key === "y") {
+                    e.preventDefault();
+                    handleEditorRedo();
+                    return;
+                  }
+                }
                 if (e.key === "Escape") {
                   if (showSlashMenu) setShowSlashMenu(false);
                   if (selectionMenu) setSelectionMenu(null);

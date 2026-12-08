@@ -27,6 +27,7 @@ const PAGES_KEY = "rea_notion_pages_v2";
 const CHAT_KEY = "rea_notion_chat_v2";
 const COLS_KEY = "rea_notion_cols_v2";
 const HANDWRITING_KEY = "rea_notion_handwriting_v1";
+const UNSYNCED_KEY = "rea_notion_unsynced_v1";
 
 function safeReadStorage(key, fallback) {
   try {
@@ -82,11 +83,20 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState(() =>
     isFirebaseConfigured() ? "connecting" : "local"
   );
-  const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
+  const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(() => {
+    try {
+      return localStorage.getItem(UNSYNCED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
   const [isSavingCloud, setIsSavingCloud] = useState(false);
   const roomIdRef = useRef(getWorkspaceRoomId());
   const isRemoteUpdateRef = useRef(false);
   const cloudInitializedRef = useRef(false);
+  const hasUnsyncedRef = useRef(hasUnsyncedChanges);
+  const warnedUnsyncedOverrideRef = useRef(false);
+  hasUnsyncedRef.current = hasUnsyncedChanges;
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -175,6 +185,14 @@ export default function App() {
         if (!remoteData) {
           return;
         }
+        // 사용자가 '클라우드 저장'을 누르기 전의 임시 메모가 있으면, 재연결 시 예전 클라우드 데이터로 덮어쓰지 않는다.
+        if (hasUnsyncedRef.current) {
+          if (!warnedUnsyncedOverrideRef.current) {
+            warnedUnsyncedOverrideRef.current = true;
+            showToast("임시 기억 중인 메모를 유지했습니다. 클라우드에 올리려면 '클라우드 저장'을 누르세요.");
+          }
+          return;
+        }
         isRemoteUpdateRef.current = true;
         if (Array.isArray(remoteData.tasks)) setTasks(remoteData.tasks);
         if (Array.isArray(remoteData.pages)) setPages(remoteData.pages);
@@ -199,6 +217,14 @@ export default function App() {
     setHasUnsyncedChanges(true);
   }, [tasks, pages, chatMessages, handwritingNotes]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(UNSYNCED_KEY, String(hasUnsyncedChanges));
+    } catch {
+      // 로컬 저장 실패 시 무시
+    }
+  }, [hasUnsyncedChanges]);
+
   const handleManualCloudSave = async () => {
     if (!isFirebaseConfigured()) {
       showToast("Firebase 설정이 없어 로컬 브라우저에만 저장됩니다.");
@@ -213,6 +239,7 @@ export default function App() {
     });
     setIsSavingCloud(false);
     if (res.ok) {
+      warnedUnsyncedOverrideRef.current = false;
       setSyncStatus("synced");
       setHasUnsyncedChanges(false);
       showToast("클라우드(Firebase)에 저장했습니다.");

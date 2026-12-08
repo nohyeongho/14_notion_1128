@@ -2096,9 +2096,14 @@ html.dark .icon-btn.pin-active {
   white-space: nowrap;
 }
 
-.format-btn:hover {
+.format-btn:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.format-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .format-select {
