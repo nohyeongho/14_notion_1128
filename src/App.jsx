@@ -13,6 +13,7 @@ import { TaskDetailModal, TasksDatabaseView } from "./components/TasksDatabaseVi
 import PageEditorView from "./components/PageEditorView";
 import { ChatView, HomeView, LibraryView, MeetingsView } from "./components/WorkspaceViews";
 import HandwritingNoteView from "./components/HandwritingNoteView";
+import CalendarView from "./components/CalendarView";
 import { CommandSearchModal, FloatingAiWidget, InboxModal } from "./components/Overlays";
 import { IconLock, IconMaximize, IconMenu, IconPin, IconShare, IconStar } from "./components/Icons";
 import {
@@ -27,6 +28,8 @@ const PAGES_KEY = "rea_notion_pages_v2";
 const CHAT_KEY = "rea_notion_chat_v2";
 const COLS_KEY = "rea_notion_cols_v2";
 const HANDWRITING_KEY = "rea_notion_handwriting_v1";
+const CALENDAR_KEY = "rea_notion_calendar_v1";
+const TODOS_KEY = "rea_notion_todos_v1";
 const UNSYNCED_KEY = "rea_notion_unsynced_v1";
 
 function safeReadStorage(key, fallback) {
@@ -58,6 +61,12 @@ export default function App() {
   );
   const [handwritingNotes, setHandwritingNotes] = useState(() =>
     safeReadStorage(HANDWRITING_KEY, [])
+  );
+  const [calendarEvents, setCalendarEvents] = useState(() =>
+    safeReadStorage(CALENDAR_KEY, [])
+  );
+  const [todoItems, setTodoItems] = useState(() =>
+    safeReadStorage(TODOS_KEY, [])
   );
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
 
@@ -144,6 +153,24 @@ export default function App() {
     }
   }, [handwritingNotes]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(CALENDAR_KEY, JSON.stringify(calendarEvents));
+    } catch (err) {
+      console.error("달력 일정 저장 실패:", err);
+      showToast("브라우저 저장 공간에 달력 일정을 저장하지 못했습니다.");
+    }
+  }, [calendarEvents]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TODOS_KEY, JSON.stringify(todoItems));
+    } catch (err) {
+      console.error("TO-DO 리스트 저장 실패:", err);
+      showToast("브라우저 저장 공간에 TO-DO 리스트를 저장하지 못했습니다.");
+    }
+  }, [todoItems]);
+
   // 모바일/데스크톱 전체화면 상태 동기화 (ESC 또는 시스템 제스처로 해제 시 반영)
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -200,6 +227,12 @@ export default function App() {
         if (Array.isArray(remoteData.handwritingNotes)) {
           setHandwritingNotes(remoteData.handwritingNotes);
         }
+        if (Array.isArray(remoteData.calendarEvents)) {
+          setCalendarEvents(remoteData.calendarEvents);
+        }
+        if (Array.isArray(remoteData.todoItems)) {
+          setTodoItems(remoteData.todoItems);
+        }
         setHasUnsyncedChanges(false);
         setTimeout(() => {
           isRemoteUpdateRef.current = false;
@@ -215,7 +248,7 @@ export default function App() {
       return;
     }
     setHasUnsyncedChanges(true);
-  }, [tasks, pages, chatMessages, handwritingNotes]);
+  }, [tasks, pages, chatMessages, handwritingNotes, calendarEvents, todoItems]);
 
   useEffect(() => {
     try {
@@ -235,7 +268,9 @@ export default function App() {
       tasks,
       pages,
       chatMessages,
-      handwritingNotes
+      handwritingNotes,
+      calendarEvents,
+      todoItems
     });
     setIsSavingCloud(false);
     if (res.ok) {
@@ -442,7 +477,9 @@ export default function App() {
         exportedAt: new Date().toISOString(),
         tasks,
         pages,
-        chatMessages
+        chatMessages,
+        calendarEvents,
+        todoItems
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -469,6 +506,12 @@ export default function App() {
       setPages(parsed.pages);
       if (Array.isArray(parsed.chatMessages)) {
         setChatMessages(parsed.chatMessages);
+      }
+      if (Array.isArray(parsed.calendarEvents)) {
+        setCalendarEvents(parsed.calendarEvents);
+      }
+      if (Array.isArray(parsed.todoItems)) {
+        setTodoItems(parsed.todoItems);
       }
       showToast("백업 데이터를 성공적으로 복원했습니다.");
     } catch (err) {
@@ -611,6 +654,70 @@ export default function App() {
     showToast("필기 노트를 삭제했습니다.");
   };
 
+  const handleAddCalendarEvent = ({ date, title, time, memo, color }) => {
+    const newEvent = {
+      id: `cal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date,
+      title,
+      time: time || "",
+      memo: memo || "",
+      color: color || "blue",
+      createdAt: new Date().toISOString()
+    };
+    setCalendarEvents((prev) => [...prev, newEvent]);
+    showToast("일정을 추가했습니다.");
+  };
+
+  const handleUpdateCalendarEvent = ({ id, date, title, time, memo, color }) => {
+    setCalendarEvents((prev) =>
+      prev.map((ev) =>
+        ev.id === id
+          ? { ...ev, date, title, time: time || "", memo: memo || "", color: color || "blue" }
+          : ev
+      )
+    );
+    showToast("일정을 수정했습니다.");
+  };
+
+  const handleDeleteCalendarEvent = (eventId) => {
+    setCalendarEvents((prev) => prev.filter((ev) => ev.id !== eventId));
+    showToast("일정을 삭제했습니다.");
+  };
+
+  const handleAddTodo = (text) => {
+    const newTodo = {
+      id: `todo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      text,
+      done: false,
+      createdAt: new Date().toISOString()
+    };
+    setTodoItems((prev) => [newTodo, ...prev]);
+    showToast("할 일을 추가했습니다.");
+  };
+
+  const handleToggleTodo = (todoId) => {
+    setTodoItems((prev) =>
+      prev.map((item) => (item.id === todoId ? { ...item, done: !item.done } : item))
+    );
+  };
+
+  const handleUpdateTodo = (todoId, text) => {
+    setTodoItems((prev) =>
+      prev.map((item) => (item.id === todoId ? { ...item, text } : item))
+    );
+    showToast("할 일을 수정했습니다.");
+  };
+
+  const handleDeleteTodo = (todoId) => {
+    setTodoItems((prev) => prev.filter((item) => item.id !== todoId));
+    showToast("할 일을 삭제했습니다.");
+  };
+
+  const handleClearCompletedTodos = () => {
+    setTodoItems((prev) => prev.filter((item) => !item.done));
+    showToast("완료된 할 일을 비웠습니다.");
+  };
+
   const handleExportHandwritingToPage = (title, compositeInput) => {
     const nowStr = formatNowDateTime();
     const safeTitle = (title || "필기 메모").replace(/</g, "&lt;");
@@ -664,6 +771,7 @@ export default function App() {
     if (activeRoute.type === "meetings") return "회의";
     if (activeRoute.type === "library") return "라이브러리";
     if (activeRoute.type === "notepad") return "필기 메모장";
+    if (activeRoute.type === "calendar") return "달력";
     if (currentPage) return `${currentPage.icon ? `${currentPage.icon} ` : ""}${currentPage.title || "새 페이지"}`;
     return "Notion";
   })();
@@ -874,6 +982,20 @@ export default function App() {
               onDeleteNote={handleDeleteHandwritingNote}
               onExportToPage={handleExportHandwritingToPage}
               onNotify={showToast}
+            />
+          )}
+          {activeRoute.type === "calendar" && (
+            <CalendarView
+              events={calendarEvents}
+              onAddEvent={handleAddCalendarEvent}
+              onUpdateEvent={handleUpdateCalendarEvent}
+              onDeleteEvent={handleDeleteCalendarEvent}
+              todos={todoItems}
+              onAddTodo={handleAddTodo}
+              onToggleTodo={handleToggleTodo}
+              onUpdateTodo={handleUpdateTodo}
+              onDeleteTodo={handleDeleteTodo}
+              onClearCompletedTodos={handleClearCompletedTodos}
             />
           )}
         </main>

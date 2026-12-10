@@ -171,6 +171,14 @@ export default function Sidebar({
             <IconPenTool width={16} height={16} />
             <span className="nav-item-label">필기 메모장</span>
           </button>
+          <button
+            type="button"
+            className={`nav-item ${isRouteActive("calendar") ? "active" : ""}`}
+            onClick={() => onNavigate({ type: "calendar" })}
+          >
+            <IconCalendar width={16} height={16} />
+            <span className="nav-item-label">달력</span>
+          </button>
 
           {favorites.length > 0 && (
             <>
