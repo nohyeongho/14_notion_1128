@@ -62,6 +62,25 @@ export function subscribeWorkspace(roomId, { onData, onStatus, onError }) {
   return unsubscribe;
 }
 
+function sanitizeForFirestore(value) {
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch {
+    return value;
+  }
+}
+
+function formatFirestoreError(err, fallbackMsg) {
+  const code = err?.code || "";
+  if (code === "permission-denied") {
+    return "Firebase 쓰기 권한이 없습니다. Firestore 규칙을 확인해 주세요.";
+  }
+  if (code === "resource-exhausted" || code === "invalid-argument") {
+    return `저장 데이터 크기(1MB) 초과 또는 형식 오류입니다. (${code})`;
+  }
+  return code ? `${fallbackMsg} (${code})` : fallbackMsg;
+}
+
 /**
  * [설계 의도]
  * 변경된 작업·페이지·메모 상태를 Firestore에 저장한다.
@@ -73,29 +92,23 @@ export async function pushWorkspaceToCloud(roomId, payload) {
 
   try {
     const ref = doc(db, "workspaces", roomId);
-    await setDoc(
-      ref,
-      {
-        tasks: payload.tasks,
-        pages: payload.pages,
-        chatMessages: payload.chatMessages,
-        handwritingNotes: Array.isArray(payload.handwritingNotes) ? payload.handwritingNotes : [],
-        calendarEvents: Array.isArray(payload.calendarEvents) ? payload.calendarEvents : [],
-        todoItems: Array.isArray(payload.todoItems) ? payload.todoItems : [],
-        updatedAt: new Date().toISOString()
-      },
-      { merge: true }
-    );
+    const cleanPayload = sanitizeForFirestore({
+      tasks: Array.isArray(payload.tasks) ? payload.tasks : [],
+      pages: Array.isArray(payload.pages) ? payload.pages : [],
+      chatMessages: Array.isArray(payload.chatMessages) ? payload.chatMessages : [],
+      handwritingNotes: Array.isArray(payload.handwritingNotes) ? payload.handwritingNotes : [],
+      calendarEvents: Array.isArray(payload.calendarEvents) ? payload.calendarEvents : [],
+      todoItems: Array.isArray(payload.todoItems) ? payload.todoItems : [],
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(ref, cleanPayload, { merge: true });
     return { ok: true };
   } catch (err) {
     console.error("Firestore 저장 실패:", err);
     return {
       ok: false,
       reason: err?.code || "unknown",
-      message:
-        err?.code === "permission-denied"
-          ? "Firebase 쓰기 권한이 없습니다. Firestore 규칙을 확인해 주세요."
-          : "클라우드 저장 중 네트워크 오류가 발생했습니다."
+      message: formatFirestoreError(err, "클라우드 저장 중 오류가 발생했습니다.")
     };
   }
 }
