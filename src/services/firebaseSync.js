@@ -23,45 +23,6 @@ export function getWorkspaceRoomId() {
   }
 }
 
-/**
- * [설계 의도]
- * Firestore의 'workspaces/{roomId}' 문서를 실시간 구독해,
- * 다른 사용자가 작성한 메모·작업을 새로고침 없이 즉시 반영한다.
- */
-export function subscribeWorkspace(roomId, { onData, onStatus, onError }) {
-  const db = getDb();
-  if (!db) {
-    onStatus?.("local");
-    return () => {};
-  }
-
-  onStatus?.("connecting");
-  const ref = doc(db, "workspaces", roomId);
-
-  const unsubscribe = onSnapshot(
-    ref,
-    (snapshot) => {
-      onStatus?.("synced");
-      if (snapshot.exists()) {
-        onData?.(snapshot.data());
-      } else {
-        onData?.(null);
-      }
-    },
-    (err) => {
-      console.error("Firestore 실시간 구독 오류:", err);
-      onStatus?.("error");
-      const msg =
-        err?.code === "permission-denied"
-          ? "Firebase 보안 규칙 권한이 거부되었습니다. Firestore Rules를 확인해 주세요."
-          : "클라우드 동기화 연결에 실패하여 로컬 모드로 동작합니다.";
-      onError?.(msg);
-    }
-  );
-
-  return unsubscribe;
-}
-
 function sanitizeForFirestore(value) {
   try {
     return JSON.parse(JSON.stringify(value));
@@ -83,25 +44,146 @@ function formatFirestoreError(err, fallbackMsg) {
 
 /**
  * [설계 의도]
- * 변경된 작업·페이지·메모 상태를 Firestore에 저장한다.
- * 네트워크 오류나 권한 오류가 발생해도 조용히 무시하지 않고 사용자에게 원인을 알린다.
+ * Firestore 단일 문서 1MB 제한을 넘지 않도록 작업·페이지/필기/달력/TO-DO를
+ * 분리된 문서에 저장하고 실시간으로 통합 구독한다.
+ */
+export function subscribeWorkspace(roomId, { onData, onStatus, onError }) {
+  const db = getDb();
+  if (!db) {
+    onStatus?.("local");
+    return () => {};
+  }
+
+  onStatus?.("connecting");
+
+  const mainRef = doc(db, "workspaces", roomId);
+  const hwRef = doc(db, "workspaces", `${roomId}_handwriting`);
+  const calRef = doc(db, "workspaces", `${roomId}_calendar`);
+  const todoRef = doc(db, "workspaces", `${roomId}_todos`);
+
+  const state = {
+    mainLoaded: false,
+    mainData: null,
+    hwData: null,
+    calData: null,
+    todoData: null
+  };
+
+  const emitMerged = () => {
+    if (!state.mainLoaded) return;
+    const base = state.mainData || {};
+    const merged = {
+      ...base,
+      handwritingNotes: state.hwData?.handwritingNotes ?? base.handwritingNotes,
+      calendarEvents: state.calData?.calendarEvents ?? base.calendarEvents,
+      todoItems: state.todoData?.todoItems ?? base.todoItems
+    };
+    const hasAny =
+      state.mainData !== null ||
+      state.hwData !== null ||
+      state.calData !== null ||
+      state.todoData !== null;
+    onData?.(hasAny ? merged : null);
+  };
+
+  const handleError = (err) => {
+    console.error("Firestore 실시간 구독 오류:", err);
+    onStatus?.("error");
+    const msg =
+      err?.code === "permission-denied"
+        ? "Firebase 보안 규칙 권한이 거부되었습니다. Firestore Rules를 확인해 주세요."
+        : "클라우드 동기화 연결에 실패하여 로컬 모드로 동작합니다.";
+    onError?.(msg);
+  };
+
+  const unsubMain = onSnapshot(
+    mainRef,
+    (snapshot) => {
+      onStatus?.("synced");
+      state.mainLoaded = true;
+      state.mainData = snapshot.exists() ? snapshot.data() : null;
+      emitMerged();
+    },
+    handleError
+  );
+
+  const unsubHw = onSnapshot(
+    hwRef,
+    (snapshot) => {
+      state.hwData = snapshot.exists() ? snapshot.data() : null;
+      emitMerged();
+    },
+    (err) => console.warn("필기 노트 구독 경고:", err)
+  );
+
+  const unsubCal = onSnapshot(
+    calRef,
+    (snapshot) => {
+      state.calData = snapshot.exists() ? snapshot.data() : null;
+      emitMerged();
+    },
+    (err) => console.warn("달력 일정 구독 경고:", err)
+  );
+
+  const unsubTodo = onSnapshot(
+    todoRef,
+    (snapshot) => {
+      state.todoData = snapshot.exists() ? snapshot.data() : null;
+      emitMerged();
+    },
+    (err) => console.warn("TO-DO 구독 경고:", err)
+  );
+
+  return () => {
+    unsubMain();
+    unsubHw();
+    unsubCal();
+    unsubTodo();
+  };
+}
+
+/**
+ * [설계 의도]
+ * 변경된 작업·페이지·필기·달력·TO-DO 상태를 각각의 Firestore 문서에 저장한다.
+ * 기존 단일 문서 1MB 초과 문제를 방지하기 위해 용량이 큰 필기 노트와 신규 기능을 분리 저장한다.
  */
 export async function pushWorkspaceToCloud(roomId, payload) {
   const db = getDb();
   if (!db) return { ok: false, reason: "not_configured" };
 
   try {
-    const ref = doc(db, "workspaces", roomId);
-    const cleanPayload = sanitizeForFirestore({
+    const now = new Date().toISOString();
+    const mainRef = doc(db, "workspaces", roomId);
+    const hwRef = doc(db, "workspaces", `${roomId}_handwriting`);
+    const calRef = doc(db, "workspaces", `${roomId}_calendar`);
+    const todoRef = doc(db, "workspaces", `${roomId}_todos`);
+
+    const hwPayload = sanitizeForFirestore({
+      handwritingNotes: Array.isArray(payload.handwritingNotes) ? payload.handwritingNotes : [],
+      updatedAt: now
+    });
+    const calPayload = sanitizeForFirestore({
+      calendarEvents: Array.isArray(payload.calendarEvents) ? payload.calendarEvents : [],
+      updatedAt: now
+    });
+    const todoPayload = sanitizeForFirestore({
+      todoItems: Array.isArray(payload.todoItems) ? payload.todoItems : [],
+      updatedAt: now
+    });
+    const mainPayload = sanitizeForFirestore({
       tasks: Array.isArray(payload.tasks) ? payload.tasks : [],
       pages: Array.isArray(payload.pages) ? payload.pages : [],
       chatMessages: Array.isArray(payload.chatMessages) ? payload.chatMessages : [],
-      handwritingNotes: Array.isArray(payload.handwritingNotes) ? payload.handwritingNotes : [],
-      calendarEvents: Array.isArray(payload.calendarEvents) ? payload.calendarEvents : [],
-      todoItems: Array.isArray(payload.todoItems) ? payload.todoItems : [],
-      updatedAt: new Date().toISOString()
+      updatedAt: now
     });
-    await setDoc(ref, cleanPayload, { merge: true });
+
+    await Promise.all([
+      setDoc(hwRef, hwPayload),
+      setDoc(calRef, calPayload),
+      setDoc(todoRef, todoPayload)
+    ]);
+    await setDoc(mainRef, mainPayload);
+
     return { ok: true };
   } catch (err) {
     console.error("Firestore 저장 실패:", err);
