@@ -18,6 +18,7 @@ import { CommandSearchModal, FloatingAiWidget, InboxModal } from "./components/O
 import { IconLock, IconMaximize, IconMenu, IconPin, IconShare, IconStar } from "./components/Icons";
 import {
   getWorkspaceRoomId,
+  pushCalendarToCloud,
   pushTodosToCloud,
   pushWorkspaceToCloud,
   subscribeWorkspace
@@ -95,10 +96,11 @@ export default function App() {
   );
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(() => {
     try {
-      return localStorage.getItem(UNSYNCED_KEY) === "true";
+      localStorage.removeItem(UNSYNCED_KEY);
     } catch {
-      return false;
+      // 로컬 저장소 접근 실패 시 무시
     }
+    return false;
   });
   const [isSavingCloud, setIsSavingCloud] = useState(false);
   const roomIdRef = useRef(getWorkspaceRoomId());
@@ -107,8 +109,10 @@ export default function App() {
   const hasUnsyncedRef = useRef(hasUnsyncedChanges);
   const warnedUnsyncedOverrideRef = useRef(false);
   const todoItemsRef = useRef(todoItems);
+  const calendarEventsRef = useRef(calendarEvents);
   hasUnsyncedRef.current = hasUnsyncedChanges;
   todoItemsRef.current = todoItems;
+  calendarEventsRef.current = calendarEvents;
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -215,9 +219,12 @@ export default function App() {
         if (!remoteData) {
           return;
         }
-        // TO-DO 리스트는 전용 문서로 즉시 자동 동기화되므로 미저장 잠금 상태와 무관하게 항상 최신 목록을 반영한다.
+        // TO-DO 리스트와 달력 일정은 전용 문서로 즉시 자동 동기화되므로 미저장 잠금 상태와 무관하게 항상 최신 목록을 반영한다.
         if (Array.isArray(remoteData.todoItems)) {
           setTodoItems(remoteData.todoItems);
+        }
+        if (Array.isArray(remoteData.calendarEvents)) {
+          setCalendarEvents(remoteData.calendarEvents);
         }
         // 사용자가 '클라우드 저장'을 누르기 전의 임시 메모가 있으면, 재연결 시 예전 클라우드 데이터로 덮어쓰지 않는다.
         if (hasUnsyncedRef.current) {
@@ -231,8 +238,7 @@ export default function App() {
           Array.isArray(remoteData.tasks) ||
           Array.isArray(remoteData.pages) ||
           Array.isArray(remoteData.chatMessages) ||
-          Array.isArray(remoteData.handwritingNotes) ||
-          Array.isArray(remoteData.calendarEvents);
+          Array.isArray(remoteData.handwritingNotes);
         if (hasMainUpdates) {
           isRemoteUpdateRef.current = true;
           if (Array.isArray(remoteData.tasks)) setTasks(remoteData.tasks);
@@ -240,9 +246,6 @@ export default function App() {
           if (Array.isArray(remoteData.chatMessages)) setChatMessages(remoteData.chatMessages);
           if (Array.isArray(remoteData.handwritingNotes)) {
             setHandwritingNotes(remoteData.handwritingNotes);
-          }
-          if (Array.isArray(remoteData.calendarEvents)) {
-            setCalendarEvents(remoteData.calendarEvents);
           }
         }
         setHasUnsyncedChanges(false);
@@ -252,7 +255,7 @@ export default function App() {
   }, []);
 
   // 로컬에서 데이터를 수정하면 Firebase로 바로 쏘지 않고 '미저장 변경 있음' 표시만 켠다.
-  // (TO-DO 리스트는 변경 즉시 전용 문서로 자동 저장되므로 제외한다.)
+  // (TO-DO 리스트와 달력 일정은 변경 즉시 전용 문서로 자동 저장되므로 제외한다.)
   useEffect(() => {
     if (!isFirebaseConfigured() || !cloudInitializedRef.current) {
       return;
@@ -262,7 +265,7 @@ export default function App() {
       return;
     }
     setHasUnsyncedChanges(true);
-  }, [tasks, pages, chatMessages, handwritingNotes, calendarEvents]);
+  }, [tasks, pages, chatMessages, handwritingNotes]);
 
   useEffect(() => {
     try {
@@ -668,6 +671,14 @@ export default function App() {
     showToast("필기 노트를 삭제했습니다.");
   };
 
+  const syncCalendarToCloud = async (nextEvents) => {
+    if (!isFirebaseConfigured()) return;
+    const res = await pushCalendarToCloud(roomIdRef.current, nextEvents);
+    if (!res.ok) {
+      showToast(res.message || "달력 일정 클라우드 저장 중 오류가 발생했습니다.");
+    }
+  };
+
   const handleAddCalendarEvent = ({ date, title, time, memo, color }) => {
     const newEvent = {
       id: `cal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -678,23 +689,27 @@ export default function App() {
       color: color || "blue",
       createdAt: new Date().toISOString()
     };
-    setCalendarEvents((prev) => [...prev, newEvent]);
+    const next = [...calendarEventsRef.current, newEvent];
+    setCalendarEvents(next);
+    syncCalendarToCloud(next);
     showToast("일정을 추가했습니다.");
   };
 
   const handleUpdateCalendarEvent = ({ id, date, title, time, memo, color }) => {
-    setCalendarEvents((prev) =>
-      prev.map((ev) =>
-        ev.id === id
-          ? { ...ev, date, title, time: time || "", memo: memo || "", color: color || "blue" }
-          : ev
-      )
+    const next = calendarEventsRef.current.map((ev) =>
+      ev.id === id
+        ? { ...ev, date, title, time: time || "", memo: memo || "", color: color || "blue" }
+        : ev
     );
+    setCalendarEvents(next);
+    syncCalendarToCloud(next);
     showToast("일정을 수정했습니다.");
   };
 
   const handleDeleteCalendarEvent = (eventId) => {
-    setCalendarEvents((prev) => prev.filter((ev) => ev.id !== eventId));
+    const next = calendarEventsRef.current.filter((ev) => ev.id !== eventId);
+    setCalendarEvents(next);
+    syncCalendarToCloud(next);
     showToast("일정을 삭제했습니다.");
   };
 

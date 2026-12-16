@@ -195,7 +195,12 @@ export function subscribeWorkspace(roomId, { onData, onStatus, onError }) {
       state.calData = snapshot.exists() ? snapshot.data() : null;
       emitMerged();
     },
-    (err) => console.warn("달력 일정 구독 경고:", err)
+    (err) => {
+      console.warn("달력 일정 구독 경고:", err);
+      if (err?.code === "permission-denied") {
+        onError?.("달력 일정 클라우드 읽기 권한이 거부되었습니다. Firestore Rules를 확인해 주세요.");
+      }
+    }
   );
 
   const unsubTodo = onSnapshot(
@@ -313,29 +318,54 @@ export async function pushWorkspaceToCloud(roomId, payload) {
   }
 }
 
+async function pushCollectionDoc(roomId, suffix, fieldName, items, fallbackMsg) {
+  const db = getDb();
+  if (!db) return { ok: false, reason: "not_configured" };
+
+  try {
+    const targetRef = doc(db, "workspaces", `${roomId}_${suffix}`);
+    const payload = sanitizeForFirestore({
+      [fieldName]: Array.isArray(items) ? items : [],
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(targetRef, payload);
+    return { ok: true };
+  } catch (err) {
+    console.error(`${suffix} Firestore 저장 실패:`, err);
+    return {
+      ok: false,
+      reason: err?.code || "unknown",
+      message: formatFirestoreError(err, fallbackMsg)
+    };
+  }
+}
+
 /**
  * [설계 의도]
  * TO-DO 리스트 변경 시 전체 워크스페이스를 다시 쓰지 않고
  * 전용 문서(`workspaces/${roomId}_todos`)만 즉시 클라우드에 동기화한다.
  */
-export async function pushTodosToCloud(roomId, todoItems) {
-  const db = getDb();
-  if (!db) return { ok: false, reason: "not_configured" };
+export function pushTodosToCloud(roomId, todoItems) {
+  return pushCollectionDoc(
+    roomId,
+    "todos",
+    "todoItems",
+    todoItems,
+    "TO-DO 클라우드 저장 중 오류가 발생했습니다."
+  );
+}
 
-  try {
-    const todoRef = doc(db, "workspaces", `${roomId}_todos`);
-    const todoPayload = sanitizeForFirestore({
-      todoItems: Array.isArray(todoItems) ? todoItems : [],
-      updatedAt: new Date().toISOString()
-    });
-    await setDoc(todoRef, todoPayload);
-    return { ok: true };
-  } catch (err) {
-    console.error("TO-DO Firestore 저장 실패:", err);
-    return {
-      ok: false,
-      reason: err?.code || "unknown",
-      message: formatFirestoreError(err, "TO-DO 클라우드 저장 중 오류가 발생했습니다.")
-    };
-  }
+/**
+ * [설계 의도]
+ * 달력 일정 변경 시 전체 워크스페이스를 다시 쓰지 않고
+ * 전용 문서(`workspaces/${roomId}_calendar`)만 즉시 클라우드에 동기화한다.
+ */
+export function pushCalendarToCloud(roomId, calendarEvents) {
+  return pushCollectionDoc(
+    roomId,
+    "calendar",
+    "calendarEvents",
+    calendarEvents,
+    "달력 일정 클라우드 저장 중 오류가 발생했습니다."
+  );
 }
