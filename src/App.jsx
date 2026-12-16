@@ -18,6 +18,7 @@ import { CommandSearchModal, FloatingAiWidget, InboxModal } from "./components/O
 import { IconLock, IconMaximize, IconMenu, IconPin, IconShare, IconStar } from "./components/Icons";
 import {
   getWorkspaceRoomId,
+  pushTodosToCloud,
   pushWorkspaceToCloud,
   subscribeWorkspace
 } from "./services/firebaseSync";
@@ -105,7 +106,9 @@ export default function App() {
   const cloudInitializedRef = useRef(false);
   const hasUnsyncedRef = useRef(hasUnsyncedChanges);
   const warnedUnsyncedOverrideRef = useRef(false);
+  const todoItemsRef = useRef(todoItems);
   hasUnsyncedRef.current = hasUnsyncedChanges;
+  todoItemsRef.current = todoItems;
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -212,6 +215,10 @@ export default function App() {
         if (!remoteData) {
           return;
         }
+        // TO-DO 리스트는 전용 문서로 즉시 자동 동기화되므로 미저장 잠금 상태와 무관하게 항상 최신 목록을 반영한다.
+        if (Array.isArray(remoteData.todoItems)) {
+          setTodoItems(remoteData.todoItems);
+        }
         // 사용자가 '클라우드 저장'을 누르기 전의 임시 메모가 있으면, 재연결 시 예전 클라우드 데이터로 덮어쓰지 않는다.
         if (hasUnsyncedRef.current) {
           if (!warnedUnsyncedOverrideRef.current) {
@@ -220,35 +227,42 @@ export default function App() {
           }
           return;
         }
-        isRemoteUpdateRef.current = true;
-        if (Array.isArray(remoteData.tasks)) setTasks(remoteData.tasks);
-        if (Array.isArray(remoteData.pages)) setPages(remoteData.pages);
-        if (Array.isArray(remoteData.chatMessages)) setChatMessages(remoteData.chatMessages);
-        if (Array.isArray(remoteData.handwritingNotes)) {
-          setHandwritingNotes(remoteData.handwritingNotes);
-        }
-        if (Array.isArray(remoteData.calendarEvents)) {
-          setCalendarEvents(remoteData.calendarEvents);
-        }
-        if (Array.isArray(remoteData.todoItems)) {
-          setTodoItems(remoteData.todoItems);
+        const hasMainUpdates =
+          Array.isArray(remoteData.tasks) ||
+          Array.isArray(remoteData.pages) ||
+          Array.isArray(remoteData.chatMessages) ||
+          Array.isArray(remoteData.handwritingNotes) ||
+          Array.isArray(remoteData.calendarEvents);
+        if (hasMainUpdates) {
+          isRemoteUpdateRef.current = true;
+          if (Array.isArray(remoteData.tasks)) setTasks(remoteData.tasks);
+          if (Array.isArray(remoteData.pages)) setPages(remoteData.pages);
+          if (Array.isArray(remoteData.chatMessages)) setChatMessages(remoteData.chatMessages);
+          if (Array.isArray(remoteData.handwritingNotes)) {
+            setHandwritingNotes(remoteData.handwritingNotes);
+          }
+          if (Array.isArray(remoteData.calendarEvents)) {
+            setCalendarEvents(remoteData.calendarEvents);
+          }
         }
         setHasUnsyncedChanges(false);
-        setTimeout(() => {
-          isRemoteUpdateRef.current = false;
-        }, 50);
       }
     });
     return () => unsubscribe();
   }, []);
 
   // 로컬에서 데이터를 수정하면 Firebase로 바로 쏘지 않고 '미저장 변경 있음' 표시만 켠다.
+  // (TO-DO 리스트는 변경 즉시 전용 문서로 자동 저장되므로 제외한다.)
   useEffect(() => {
-    if (!isFirebaseConfigured() || !cloudInitializedRef.current || isRemoteUpdateRef.current) {
+    if (!isFirebaseConfigured() || !cloudInitializedRef.current) {
+      return;
+    }
+    if (isRemoteUpdateRef.current) {
+      isRemoteUpdateRef.current = false;
       return;
     }
     setHasUnsyncedChanges(true);
-  }, [tasks, pages, chatMessages, handwritingNotes, calendarEvents, todoItems]);
+  }, [tasks, pages, chatMessages, handwritingNotes, calendarEvents]);
 
   useEffect(() => {
     try {
@@ -684,6 +698,14 @@ export default function App() {
     showToast("일정을 삭제했습니다.");
   };
 
+  const syncTodosToCloud = async (nextTodos) => {
+    if (!isFirebaseConfigured()) return;
+    const res = await pushTodosToCloud(roomIdRef.current, nextTodos);
+    if (!res.ok) {
+      showToast(res.message || "TO-DO 클라우드 저장 중 오류가 발생했습니다.");
+    }
+  };
+
   const handleAddTodo = (text) => {
     const newTodo = {
       id: `todo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -691,30 +713,40 @@ export default function App() {
       done: false,
       createdAt: new Date().toISOString()
     };
-    setTodoItems((prev) => [newTodo, ...prev]);
+    const next = [newTodo, ...todoItemsRef.current];
+    setTodoItems(next);
+    syncTodosToCloud(next);
     showToast("할 일을 추가했습니다.");
   };
 
   const handleToggleTodo = (todoId) => {
-    setTodoItems((prev) =>
-      prev.map((item) => (item.id === todoId ? { ...item, done: !item.done } : item))
+    const next = todoItemsRef.current.map((item) =>
+      item.id === todoId ? { ...item, done: !item.done } : item
     );
+    setTodoItems(next);
+    syncTodosToCloud(next);
   };
 
   const handleUpdateTodo = (todoId, text) => {
-    setTodoItems((prev) =>
-      prev.map((item) => (item.id === todoId ? { ...item, text } : item))
+    const next = todoItemsRef.current.map((item) =>
+      item.id === todoId ? { ...item, text } : item
     );
+    setTodoItems(next);
+    syncTodosToCloud(next);
     showToast("할 일을 수정했습니다.");
   };
 
   const handleDeleteTodo = (todoId) => {
-    setTodoItems((prev) => prev.filter((item) => item.id !== todoId));
+    const next = todoItemsRef.current.filter((item) => item.id !== todoId);
+    setTodoItems(next);
+    syncTodosToCloud(next);
     showToast("할 일을 삭제했습니다.");
   };
 
   const handleClearCompletedTodos = () => {
-    setTodoItems((prev) => prev.filter((item) => !item.done));
+    const next = todoItemsRef.current.filter((item) => !item.done);
+    setTodoItems(next);
+    syncTodosToCloud(next);
     showToast("완료된 할 일을 비웠습니다.");
   };
 

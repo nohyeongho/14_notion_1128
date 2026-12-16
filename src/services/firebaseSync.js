@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from "firebase/app";
-import { doc, getFirestore, onSnapshot, setDoc } from "firebase/firestore";
+import { doc, getDoc, getFirestore, onSnapshot, setDoc } from "firebase/firestore";
 import { firebaseConfig, isFirebaseConfigured } from "../config/firebaseConfig";
 
 let dbInstance = null;
@@ -21,6 +21,53 @@ export function getWorkspaceRoomId() {
   } catch {
     return "l-hq-shared";
   }
+}
+
+const HW_CHUNK_MAX_LEN = 700000;
+
+function sanitizeDocKeyPart(value) {
+  return String(value || "").replace(/[^a-zA-Z0-9_-]/g, "_") || "item";
+}
+
+function splitStringIntoChunks(str, maxLen = HW_CHUNK_MAX_LEN) {
+  const text = typeof str === "string" ? str : "";
+  if (text.length <= maxLen) return [text];
+  const chunks = [];
+  for (let i = 0; i < text.length; i += maxLen) {
+    chunks.push(text.slice(i, i + maxLen));
+  }
+  return chunks;
+}
+
+async function loadChunkedHandwritingNotes(db, roomId, manifestNotes) {
+  const reconstructed = await Promise.all(
+    manifestNotes.map(async (meta) => {
+      const safeId = sanitizeDocKeyPart(meta.id);
+      const counts = Array.isArray(meta.pageChunkCounts) ? meta.pageChunkCounts : [];
+      const pages = await Promise.all(
+        counts.map(async (chunkCount, pageIdx) => {
+          const total = Number(chunkCount) > 0 ? Number(chunkCount) : 1;
+          const chunkDocs = await Promise.all(
+            Array.from({ length: total }, (_, chunkIdx) =>
+              getDoc(doc(db, "workspaces", `${roomId}_hw_${safeId}_p${pageIdx}_c${chunkIdx}`))
+            )
+          );
+          return chunkDocs.map((snap) => (snap.exists() ? snap.data()?.data || "" : "")).join("");
+        })
+      );
+      return {
+        id: meta.id,
+        title: meta.title || "",
+        paperStyle: meta.paperStyle || "blank",
+        darkMode: Boolean(meta.darkMode),
+        createdAt: meta.createdAt || "",
+        updatedAt: meta.updatedAt || "",
+        pages: pages.length > 0 ? pages : [""],
+        dataUrl: pages[0] || ""
+      };
+    })
+  );
+  return reconstructed;
 }
 
 function sanitizeForFirestore(value) {
@@ -107,13 +154,39 @@ export function subscribeWorkspace(roomId, { onData, onStatus, onError }) {
     handleError
   );
 
+  let hwLoadVersion = 0;
+
   const unsubHw = onSnapshot(
     hwRef,
-    (snapshot) => {
-      state.hwData = snapshot.exists() ? snapshot.data() : null;
+    async (snapshot) => {
+      const version = ++hwLoadVersion;
+      if (!snapshot.exists()) {
+        state.hwData = null;
+        emitMerged();
+        return;
+      }
+      const raw = snapshot.data();
+      if (raw?.chunked && Array.isArray(raw.notes)) {
+        try {
+          const notes = await loadChunkedHandwritingNotes(db, roomId, raw.notes);
+          if (version !== hwLoadVersion) return;
+          state.hwData = { handwritingNotes: notes };
+          emitMerged();
+        } catch (err) {
+          console.error("분할 필기 노트 불러오기 실패:", err);
+          onError?.(formatFirestoreError(err, "필기 노트를 불러오는 중 오류가 발생했습니다."));
+        }
+        return;
+      }
+      state.hwData = raw;
       emitMerged();
     },
-    (err) => console.warn("필기 노트 구독 경고:", err)
+    (err) => {
+      console.warn("필기 노트 구독 경고:", err);
+      if (err?.code === "permission-denied") {
+        onError?.("필기 노트 클라우드 읽기 권한이 거부되었습니다. Firestore Rules를 확인해 주세요.");
+      }
+    }
   );
 
   const unsubCal = onSnapshot(
@@ -131,7 +204,12 @@ export function subscribeWorkspace(roomId, { onData, onStatus, onError }) {
       state.todoData = snapshot.exists() ? snapshot.data() : null;
       emitMerged();
     },
-    (err) => console.warn("TO-DO 구독 경고:", err)
+    (err) => {
+      console.warn("TO-DO 구독 경고:", err);
+      if (err?.code === "permission-denied") {
+        onError?.("TO-DO 클라우드 읽기 권한이 거부되었습니다. Firestore Rules를 확인해 주세요.");
+      }
+    }
   );
 
   return () => {
@@ -158,8 +236,47 @@ export async function pushWorkspaceToCloud(roomId, payload) {
     const calRef = doc(db, "workspaces", `${roomId}_calendar`);
     const todoRef = doc(db, "workspaces", `${roomId}_todos`);
 
+    const rawNotes = Array.isArray(payload.handwritingNotes) ? payload.handwritingNotes : [];
+    const chunkWrites = [];
+    const manifestNotes = rawNotes.map((note) => {
+      const safeId = sanitizeDocKeyPart(note?.id);
+      const notePages =
+        Array.isArray(note?.pages) && note.pages.length > 0
+          ? note.pages
+          : [note?.dataUrl || ""];
+      const pageChunkCounts = notePages.map((pageStr, pageIdx) => {
+        const chunks = splitStringIntoChunks(pageStr, HW_CHUNK_MAX_LEN);
+        chunks.forEach((chunkData, chunkIdx) => {
+          const chunkRef = doc(db, "workspaces", `${roomId}_hw_${safeId}_p${pageIdx}_c${chunkIdx}`);
+          chunkWrites.push(
+            setDoc(
+              chunkRef,
+              sanitizeForFirestore({
+                noteId: note?.id || safeId,
+                pageIdx,
+                chunkIdx,
+                data: chunkData,
+                updatedAt: now
+              })
+            )
+          );
+        });
+        return chunks.length;
+      });
+      return {
+        id: note?.id || safeId,
+        title: note?.title || "",
+        paperStyle: note?.paperStyle || "blank",
+        darkMode: Boolean(note?.darkMode),
+        createdAt: note?.createdAt || "",
+        updatedAt: note?.updatedAt || "",
+        pageChunkCounts
+      };
+    });
+
     const hwPayload = sanitizeForFirestore({
-      handwritingNotes: Array.isArray(payload.handwritingNotes) ? payload.handwritingNotes : [],
+      chunked: true,
+      notes: manifestNotes,
       updatedAt: now
     });
     const calPayload = sanitizeForFirestore({
@@ -178,10 +295,11 @@ export async function pushWorkspaceToCloud(roomId, payload) {
     });
 
     await Promise.all([
-      setDoc(hwRef, hwPayload),
+      ...chunkWrites,
       setDoc(calRef, calPayload),
       setDoc(todoRef, todoPayload)
     ]);
+    await setDoc(hwRef, hwPayload);
     await setDoc(mainRef, mainPayload);
 
     return { ok: true };
@@ -191,6 +309,33 @@ export async function pushWorkspaceToCloud(roomId, payload) {
       ok: false,
       reason: err?.code || "unknown",
       message: formatFirestoreError(err, "클라우드 저장 중 오류가 발생했습니다.")
+    };
+  }
+}
+
+/**
+ * [설계 의도]
+ * TO-DO 리스트 변경 시 전체 워크스페이스를 다시 쓰지 않고
+ * 전용 문서(`workspaces/${roomId}_todos`)만 즉시 클라우드에 동기화한다.
+ */
+export async function pushTodosToCloud(roomId, todoItems) {
+  const db = getDb();
+  if (!db) return { ok: false, reason: "not_configured" };
+
+  try {
+    const todoRef = doc(db, "workspaces", `${roomId}_todos`);
+    const todoPayload = sanitizeForFirestore({
+      todoItems: Array.isArray(todoItems) ? todoItems : [],
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(todoRef, todoPayload);
+    return { ok: true };
+  } catch (err) {
+    console.error("TO-DO Firestore 저장 실패:", err);
+    return {
+      ok: false,
+      reason: err?.code || "unknown",
+      message: formatFirestoreError(err, "TO-DO 클라우드 저장 중 오류가 발생했습니다.")
     };
   }
 }
