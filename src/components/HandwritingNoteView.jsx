@@ -4,6 +4,7 @@ import {
   IconChevronRight,
   IconDownload,
   IconEdit,
+  IconList,
   IconMoon,
   IconPenTool,
   IconPlus,
@@ -111,6 +112,8 @@ export default function HandwritingNoteView({
     () => draft?.paperStyle || notes[0]?.paperStyle || "lined"
   );
   const [penOnlyMode, setPenOnlyMode] = useState(false);
+  // 저장된 필기 메모 목록은 평소 필기 공간을 가리지 않도록 모달(서랍)로 분리해 관리한다.
+  const [isSavedModalOpen, setIsSavedModalOpen] = useState(false);
   // 다중 페이지 상태: 임시 기억(draft)이 있으면 우선 복원하고, 기존 단일 dataUrl 노트도 1페이지 배열로 호환 처리한다.
   const [pageImages, setPageImages] = useState(() => {
     if (Array.isArray(draft?.pages) && draft.pages.length > 0) return draft.pages;
@@ -124,6 +127,20 @@ export default function HandwritingNoteView({
   });
   const pageImagesRef = useRef(pageImages);
   pageImagesRef.current = pageImages;
+  // 비동기 Image.onload 경합(React StrictMode 2회 실행 등)으로 이전 이미지가 겹쳐 그려지는 현상을 막기 위한 시퀀스 토큰
+  const canvasLoadSeqRef = useRef(0);
+  const prevActiveNoteIdRef = useRef(activeNoteId);
+
+  // 캔버스 높이가 확장되어도 기존 비율로 저장된 필기가 세로로 늘어지지 않도록 원본 비율을 유지해 상단 기준으로 배치한다.
+  const drawImagePreserveRatio = (ctx, img, targetW, targetH) => {
+    const imgW = img.naturalWidth || targetW;
+    const imgH = img.naturalHeight || targetH;
+    const scale = Math.min(targetW / imgW, targetH / imgH);
+    const drawW = imgW * scale;
+    const drawH = imgH * scale;
+    const offsetX = (targetW - drawW) / 2;
+    ctx.drawImage(img, offsetX, 0, drawW, drawH);
+  };
 
   // 고해상도 메인 캔버스 + 스트로크 오버레이 캔버스 초기화 및 선택된 노트 복원
   const initCanvasFromDataUrl = (dataUrl) => {
@@ -154,10 +171,13 @@ export default function HandwritingNoteView({
     redoStackRef.current = [];
     setHistoryMeta({ canUndo: false, canRedo: false });
 
+    const loadSeq = ++canvasLoadSeqRef.current;
     if (dataUrl) {
       const img = new Image();
       img.onload = () => {
-        ctx.drawImage(img, 0, 0, rect.width, rect.height);
+        if (loadSeq !== canvasLoadSeqRef.current) return;
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        drawImagePreserveRatio(ctx, img, rect.width, rect.height);
       };
       img.src = dataUrl;
     }
@@ -211,12 +231,14 @@ export default function HandwritingNoteView({
   };
 
   useEffect(() => {
-    if (initialDraftRef.current) {
+    const isNoteChanged = prevActiveNoteIdRef.current !== activeNoteId;
+    if (!isNoteChanged && initialDraftRef.current) {
       const targetIdx = Math.min(currentPageIdx, Math.max(0, pageImagesRef.current.length - 1));
       initCanvasFromDataUrl(pageImagesRef.current[targetIdx] || "");
-      initialDraftRef.current = null;
       return;
     }
+    prevActiveNoteIdRef.current = activeNoteId;
+    initialDraftRef.current = null;
     const found = notes.find((n) => n.id === activeNoteId);
     const initialPages =
       Array.isArray(found?.pages) && found.pages.length > 0
@@ -232,6 +254,16 @@ export default function HandwritingNoteView({
       if (typeof found.darkMode === "boolean") setIsDarkNote(found.darkMode);
     }
   }, [activeNoteId]);
+
+  // 저장된 메모 모달이 열려 있을 때 ESC 키로 닫을 수 있도록 접근성을 보장한다.
+  useEffect(() => {
+    if (!isSavedModalOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") setIsSavedModalOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSavedModalOpen]);
 
   // 창이 백그라운드로 내려갈 때 현재 필기 상태를 즉시 임시 기억한다.
   useEffect(() => {
@@ -301,10 +333,12 @@ export default function HandwritingNoteView({
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const ctx = canvas.getContext("2d");
+    const loadSeq = ++canvasLoadSeqRef.current;
     const img = new Image();
     img.onload = () => {
+      if (loadSeq !== canvasLoadSeqRef.current) return;
       ctx.clearRect(0, 0, rect.width, rect.height);
-      ctx.drawImage(img, 0, 0, rect.width, rect.height);
+      drawImagePreserveRatio(ctx, img, rect.width, rect.height);
     };
     img.src = snapUrl;
   };
@@ -659,6 +693,15 @@ export default function HandwritingNoteView({
           />
         </div>
         <div className="hw-header-actions">
+          <button
+            type="button"
+            className="btn-ghost hw-compact-btn"
+            onClick={() => setIsSavedModalOpen(true)}
+            aria-expanded={isSavedModalOpen}
+          >
+            <IconList width={14} height={14} />
+            <span>저장된 메모 ({notes.length})</span>
+          </button>
           <button type="button" className="btn-ghost hw-compact-btn" onClick={handleNewNote}>
             <IconPlus width={14} height={14} />
             <span>새 메모</span>
@@ -864,56 +907,88 @@ export default function HandwritingNoteView({
         />
       </div>
 
-      {/* 저장된 필기 메모 목록 */}
-      <div style={{ marginTop: "20px" }}>
-        <h2 style={{ fontSize: "15px", color: "var(--text-muted)", marginBottom: "10px" }}>
-          저장된 필기 메모 ({notes.length})
-        </h2>
-        {notes.length === 0 ? (
-          <div className="card-box" style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-            아직 저장된 필기 메모가 없습니다. 위 캔버스에 펜으로 필기한 뒤 '필기 저장'을 눌러보세요.
-          </div>
-        ) : (
-          <div className="cards-grid">
-            {notes.map((n) => (
-              <div
-                key={n.id}
-                className={`card-box hw-note-card ${activeNoteId === n.id ? "active" : ""}`}
-                onClick={() => setActiveNoteId(n.id)}
-                role="button"
-                tabIndex={0}
+      {/* 저장된 필기 메모 모달 (평소에는 숨겨 캔버스를 화면 하단까지 확장) */}
+      {isSavedModalOpen && (
+        <div
+          className="hw-saved-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="hw-saved-modal-title"
+          onClick={() => setIsSavedModalOpen(false)}
+        >
+          <div className="hw-saved-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="hw-saved-modal-header">
+              <h2 id="hw-saved-modal-title" className="hw-saved-modal-title">
+                저장된 필기 메모 ({notes.length})
+              </h2>
+              <button
+                type="button"
+                className="btn-ghost hw-saved-modal-close"
+                onClick={() => setIsSavedModalOpen(false)}
+                aria-label="저장된 메모 닫기"
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
-                  <strong style={{ fontSize: "15px" }}>{n.title}</strong>
-                  <button
-                    type="button"
-                    className="toolbar-icon-btn"
-                    style={{ color: "#d92d20" }}
-                    aria-label="필기 메모 삭제"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteNote(n.id);
-                      if (activeNoteId === n.id) handleNewNote();
-                    }}
-                  >
-                    <IconTrash width={14} height={14} />
-                  </button>
+                ✕
+              </button>
+            </div>
+            <div className="hw-saved-modal-body">
+              {notes.length === 0 ? (
+                <div className="card-box" style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+                  아직 저장된 필기 메모가 없습니다. 캔버스에 펜으로 필기한 뒤 '필기 저장'을 눌러보세요.
                 </div>
-                {n.dataUrl && (
-                  <img
-                    src={n.dataUrl}
-                    alt={n.title}
-                    className={`hw-note-thumb ${n.darkMode ? "hw-dark-thumb" : ""}`}
-                  />
-                )}
-                <div style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>
-                  총 {Array.isArray(n.pages) && n.pages.length > 0 ? n.pages.length : 1}페이지 · 수정: {n.updatedAt}
+              ) : (
+                <div className="hw-notes-grid">
+                  {notes.map((n) => (
+                    <div
+                      key={n.id}
+                      className={`card-box hw-note-card ${activeNoteId === n.id ? "active" : ""}`}
+                      onClick={() => {
+                        setActiveNoteId(n.id);
+                        setIsSavedModalOpen(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setActiveNoteId(n.id);
+                          setIsSavedModalOpen(false);
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                        <strong className="hw-note-title">{n.title}</strong>
+                        <button
+                          type="button"
+                          className="toolbar-icon-btn"
+                          style={{ color: "#d92d20", minWidth: "36px", minHeight: "36px" }}
+                          aria-label="필기 메모 삭제"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteNote(n.id);
+                            if (activeNoteId === n.id) handleNewNote();
+                          }}
+                        >
+                          <IconTrash width={14} height={14} />
+                        </button>
+                      </div>
+                      {n.dataUrl && (
+                        <img
+                          src={n.dataUrl}
+                          alt={n.title}
+                          className={`hw-note-thumb ${n.darkMode ? "hw-dark-thumb" : ""}`}
+                        />
+                      )}
+                      <div className="hw-note-date">
+                        총 {Array.isArray(n.pages) && n.pages.length > 0 ? n.pages.length : 1}페이지 · 수정: {n.updatedAt}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
-            ))}
+              )}
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

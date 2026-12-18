@@ -2914,8 +2914,9 @@ html.dark .layout-icon-item.selected {
 .handwriting-canvas-wrap {
   position: relative;
   width: 100%;
-  height: 62dvh;
-  min-height: 360px;
+  /* 저장된 메모 목록을 모달로 분리해 확보한 하단 공간까지 캔버스를 시원하게 연장한다. */
+  height: clamp(480px, 76dvh, 1080px);
+  min-height: 460px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   overflow: hidden;
@@ -3064,6 +3065,81 @@ html.dark .layout-icon-item.selected {
   }
   .handwriting-title-input {
     max-width: 360px;
+  }
+  .handwriting-canvas-wrap {
+    height: clamp(560px, 82dvh, 1200px);
+  }
+}
+
+/* 저장된 필기 메모 모달 (모바일: 바텀 시트 / 데스크톱: 중앙 모달) */
+.hw-saved-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.hw-saved-modal {
+  width: 100%;
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-primary);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+  padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden;
+}
+
+.hw-saved-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-primary);
+}
+
+.hw-saved-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.hw-saved-modal-close {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  border-radius: 10px;
+}
+
+.hw-saved-modal-body {
+  padding: 14px 16px 20px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (min-width: 768px) {
+  .hw-saved-modal-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+  .hw-saved-modal {
+    max-width: 760px;
+    max-height: 80dvh;
+    border-radius: 16px;
+    padding-bottom: 0;
   }
 }
 
